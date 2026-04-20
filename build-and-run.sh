@@ -23,3 +23,5 @@ if ! command -v uv >/dev/null 2>&1; then
 else
     echo "[INFO] uv is already installed."
 fi
+
+(cd ${SCRIPT_DIR}/sim2real-robco && uv sync)
