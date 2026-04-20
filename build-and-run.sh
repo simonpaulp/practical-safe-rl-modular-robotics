@@ -25,3 +25,4 @@ else
 fi
 
 (cd ${SCRIPT_DIR}/sim2real-robco && uv sync)
+echo "Make sure to source the venv: source ${SCRIPT_DIR}/sim2real-robco/.venv/bin/activate"
