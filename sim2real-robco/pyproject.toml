@@ -5,3 +5,8 @@ description = "Python project for Mujoco/MJX/Playground sim2real of RobCo modula
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = ["mujoco", "wandb", "numpy", "scipy", "jax", "mujoco-mjx[warp]"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.11",
+]
