@@ -4,7 +4,16 @@ version = "0.1.0"
 description = "Python project for Mujoco/MJX/Playground sim2real of RobCo modular robot"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = ["mujoco", "mujoco-mjx[warp]", "wandb", "numpy", "scipy", "jax[cuda12]", "playground"] 
+dependencies = [
+    "mujoco",
+    "mujoco-mjx[warp]",
+    "wandb",
+    "numpy",
+    "scipy",
+    "jax[cuda12]",
+    "playground",
+    "rscope>=0.0.8",
+] 
 
 [dependency-groups]
 dev = [
