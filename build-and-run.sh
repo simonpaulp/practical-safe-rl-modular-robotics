@@ -26,3 +26,31 @@ fi
 
 (cd ${SCRIPT_DIR}/sim2real-robco && uv sync)
 echo "Make sure to source the venv: source ${SCRIPT_DIR}/sim2real-robco/.venv/bin/activate"
+
+echo "Setting up ros workspace. This script assumes you sourced ros before running it, i.e. source /opt/ros/jazzy/setup.bash"
+mkdir -p ${SCRIPT_DIR}/ros2_ws/src && cd ${SCRIPT_DIR}/ros2_ws/src
+git clone https://gitlab.com/robco-public/ros/robco_ros2 || true
+cd ..
+rosdep update
+rosdep install --from-paths ${SCRIPT_DIR}/ros2_ws/src --ignore-src -r -y
+
+export CMAKE_EXPORT_COMPILE_COMMANDS=ON
+COLCON_ARGS=(
+    --cmake-args
+    "-G Ninja"
+    "-DCMAKE_BUILD_TYPE=Release"
+    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+    "-DBUILD_TESTING=OFF"
+    "-DPYTHON_EXECUTABLE=$(which python3)"
+    "-DCMAKE_CXX_FLAGS=-Wall -Wextra -Wpedantic -Wshadow"
+    --parallel-workers $(nproc)
+    --event-handlers console_cohesion+
+)
+
+cd ${SCRIPT_DIR}/ros2_ws
+echo "Starting ros ws build"
+colcon build "${COLCON_ARGS[@]}"
+echo "Merging compile_commands.json files for IntelliSense..." # colcon produces a separate compile_commands.json for each package
+jq -s 'add' $BASE_DIR/ros2_ws/build/*/compile_commands.json > $BASE_DIR/ros2_ws/build/compile_commands.json
+
+echo "Now you can source ${SCRIPT_DIR}/ros2_ws/install/setup.bash
