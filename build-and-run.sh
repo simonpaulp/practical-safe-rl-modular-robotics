@@ -31,7 +31,17 @@ echo "Setting up ros workspace. This script assumes you sourced ros before runni
 mkdir -p ${SCRIPT_DIR}/ros2_ws/src && cd ${SCRIPT_DIR}/ros2_ws/src
 git clone https://gitlab.com/robco-public/ros/robco_ros2 || true
 cd ..
-rosdep update
+
+echo "Checking rosdep cache status..."
+ROSDEP_CACHE_INDEX="$HOME/.ros/rosdep/sources.cache/index"
+# Check if the cache index doesn't exist or is older than 24 hours (1440 minutes)
+if [ ! -f "$ROSDEP_CACHE_INDEX" ] || [ -n "$(find "$ROSDEP_CACHE_INDEX" -mmin +1440 2>/dev/null)" ]; then
+    echo "rosdep cache is missing or older than 24 hours. Updating..."
+    rosdep update
+else
+    echo "rosdep cache is fresh. Skipping update."
+fi
+
 rosdep install --from-paths ${SCRIPT_DIR}/ros2_ws/src --ignore-src -r -y
 
 export CMAKE_EXPORT_COMPILE_COMMANDS=ON
