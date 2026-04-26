@@ -527,7 +527,7 @@ def main() -> int:
     print(f"  robot MJCF:   {robot_mjcf_path}")
     print(f"  scene MJCF:   {scene_xml_path}")
     print("[INFO] Inspect with:")
-    print(f"  python -m mujoco.viewer --mjcf {scene_xml_path}")
+    print(f" uv run python -m mujoco.viewer --mjcf {scene_xml_path}")
 
     return 0
 
