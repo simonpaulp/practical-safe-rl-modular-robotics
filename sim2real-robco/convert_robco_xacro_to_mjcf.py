@@ -15,7 +15,6 @@ import trimesh
 from ament_index_python.packages import get_package_share_directory
 from mujoco import mjx
 
-SUPPORTED_MUJOCO_MESH_SUFFIXES = {".stl", ".obj", ".msh"}
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
 DEFAULT_XACRO_RELATIVE_PATH = Path("ros2_ws/src/robco_ros2/robco_description/urdf/demo_robot.urdf.xacro")
 
@@ -114,6 +113,37 @@ def get_asset_relative_path(source_mesh_path: Path, package_name: str | None) ->
     return Path("absolute_paths") / safe_anchor_name / Path(*relative_parts)
 
 
+# MuJoCo supports binary STL, not arbitrary ASCII STL files.
+def is_binary_stl(mesh_path: Path) -> bool:
+    data = mesh_path.read_bytes()
+
+    if len(data) < 84:
+        return False
+
+    triangle_count = int.from_bytes(data[80:84], byteorder="little", signed=False)
+    expected_size = 84 + 50 * triangle_count
+    return expected_size == len(data)
+
+
+# Rewrite STL through trimesh so ASCII STL becomes binary STL.
+def convert_mesh_to_binary_stl(source_mesh_path: Path, target_mesh_path: Path) -> None:
+    loaded_mesh_or_scene = trimesh.load(str(source_mesh_path), force=None)
+
+    if isinstance(loaded_mesh_or_scene, trimesh.Scene):
+        geometries = list(loaded_mesh_or_scene.geometry.values())
+        if not geometries:
+            raise RuntimeError(f"Mesh scene contains no geometry: {source_mesh_path}")
+        mesh = trimesh.util.concatenate(geometries)
+    else:
+        mesh = loaded_mesh_or_scene
+
+    if mesh.is_empty:
+        raise RuntimeError(f"Mesh is empty after loading: {source_mesh_path}")
+
+    target_mesh_path.parent.mkdir(parents=True, exist_ok=True)
+    mesh.export(str(target_mesh_path), file_type="stl")
+
+
 # Convert unsupported visual mesh formats to OBJ because MuJoCo can load OBJ directly.
 def convert_mesh_to_obj(source_mesh_path: Path, target_mesh_path: Path) -> None:
     loaded_mesh_or_scene = trimesh.load(str(source_mesh_path), force=None)
@@ -130,7 +160,7 @@ def convert_mesh_to_obj(source_mesh_path: Path, target_mesh_path: Path) -> None:
     mesh.export(str(target_mesh_path))
 
 
-# Copy supported meshes as-is and convert only when MuJoCo cannot load the format directly.
+# Copy supported meshes as-is and convert only when MuJoCo cannot load the file as-is.
 def copy_or_convert_mesh(
     source_mesh_path: Path,
     assets_dir: Path,
@@ -141,14 +171,24 @@ def copy_or_convert_mesh(
 
     asset_relative_path = get_asset_relative_path(source_mesh_path, package_name)
     source_suffix = source_mesh_path.suffix.lower()
+    target_mesh_path = assets_dir / asset_relative_path
 
-    if source_suffix in SUPPORTED_MUJOCO_MESH_SUFFIXES:
-        target_mesh_path = assets_dir / asset_relative_path
+    if source_suffix == ".stl":
+        target_mesh_path.parent.mkdir(parents=True, exist_ok=True)
+
+        if is_binary_stl(source_mesh_path):
+            shutil.copy2(source_mesh_path, target_mesh_path)
+        else:
+            convert_mesh_to_binary_stl(source_mesh_path, target_mesh_path)
+
+        return target_mesh_path.resolve()
+
+    if source_suffix in {".obj", ".msh"}:  # No STL because mujoco only supports binary STL so we also need to convert ASCII STL files
         target_mesh_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_mesh_path, target_mesh_path)
         return target_mesh_path.resolve()
 
-    target_mesh_path = (assets_dir / asset_relative_path).with_suffix(".obj")
+    target_mesh_path = target_mesh_path.with_suffix(".obj")
     convert_mesh_to_obj(source_mesh_path, target_mesh_path)
     return target_mesh_path.resolve()
 
