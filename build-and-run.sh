@@ -51,6 +51,6 @@ cd ${SCRIPT_DIR}/ros2_ws
 echo "Starting ros ws build"
 colcon build "${COLCON_ARGS[@]}"
 echo "Merging compile_commands.json files for IntelliSense..." # colcon produces a separate compile_commands.json for each package
-jq -s 'add' $BASE_DIR/ros2_ws/build/*/compile_commands.json > $BASE_DIR/ros2_ws/build/compile_commands.json
+jq -s 'add' ${SCRIPT_DIR}/ros2_ws/build/*/compile_commands.json > ${SCRIPT_DIR}/ros2_ws/build/compile_commands.json
 
 echo "Now you can source ${SCRIPT_DIR}/ros2_ws/install/setup.bash
