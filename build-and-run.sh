@@ -30,7 +30,9 @@ echo "Make sure to source the venv: source ${SCRIPT_DIR}/sim2real-robco/.venv/bi
 echo "Setting up ros workspace. This script assumes you sourced ros before running it, i.e. source /opt/ros/jazzy/setup.bash"
 mkdir -p ${SCRIPT_DIR}/ros2_ws/src && cd ${SCRIPT_DIR}/ros2_ws/src
 git clone https://gitlab.com/robco-public/ros/robco_ros2 || true
-cd ..
+# Change commit here to update
+cd robco_ros2 && git checkout ff95fb79023b620f943b1b7bd4711ce34ff8e752
+cd ${SCRIPT_DIR}/ros2_ws
 
 echo "Checking rosdep cache status..."
 ROSDEP_CACHE_INDEX="$HOME/.ros/rosdep/sources.cache/index"
