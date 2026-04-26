@@ -1,2 +1,3 @@
 mujoco-install
 sim2real-robco/.venv
+ros2_ws/src/robco_ros2
