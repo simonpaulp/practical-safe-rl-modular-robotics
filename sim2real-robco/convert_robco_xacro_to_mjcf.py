@@ -16,7 +16,6 @@ from ament_index_python.packages import get_package_share_directory
 from mujoco import mjx
 
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
-DEFAULT_XACRO_RELATIVE_PATH = Path("ros2_ws/src/robco_ros2/robco_description/urdf/demo_robot.urdf.xacro")
 
 
 def get_repo_root_dir() -> Path:
@@ -550,13 +549,11 @@ def check_mjx(scene_xml_path: Path) -> None:
 # Keep the CLI explicit because this script will be reused for different modular robots.
 def parse_args() -> argparse.Namespace:
     repo_root_dir = get_repo_root_dir()
-    default_xacro_file_path = repo_root_dir / DEFAULT_XACRO_RELATIVE_PATH
 
     parser = argparse.ArgumentParser(description="Convert a RobCo xacro file into a self-contained MuJoCo MJCF directory.")
     parser.add_argument(
-        "--xacro",
+        "--xacro-file",
         type=Path,
-        default=default_xacro_file_path,
         help="Path to the xacro file to convert.",
     )
     parser.add_argument(
@@ -595,11 +592,12 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# One conversion run should produce a complete, self-contained output directory.
 def main() -> int:
     args = parse_args()
 
-    xacro_file_path = args.xacro.expanduser().resolve()
+    if args.xacro_file is None or args.xacro_file == "":
+        raise SystemExit("xacro file path is empty.")
+    xacro_file_path = args.xacro_file.expanduser().resolve()
     if not xacro_file_path.is_file():
         raise FileNotFoundError(f"xacro file does not exist: {xacro_file_path}")
 
