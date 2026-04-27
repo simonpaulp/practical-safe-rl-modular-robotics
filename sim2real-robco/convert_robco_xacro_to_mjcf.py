@@ -480,7 +480,7 @@ def main() -> int:
 
     print(f"Output dir: {output_dir}")
     print(f"cleaned_urdf_path: {cleaned_urdf_path}")
-    print(f"robot_mjcd_path: {robot_mjcf_path}")
+    print(f"robot_mjcf_path: {robot_mjcf_path}")
 
     write_cleaned_urdf(
         xacro_file_path=xacro_file_path,
