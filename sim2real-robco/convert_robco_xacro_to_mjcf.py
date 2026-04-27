@@ -1293,7 +1293,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--tool-collision-primitive",
         choices=["box", "sphere", "capsule", "cylinder", "ellipsoid"],
-        default="box",
+        default="cylinder",
         help="Primitive type used when simplifying tool_collision.",
     )
     parser.add_argument(
