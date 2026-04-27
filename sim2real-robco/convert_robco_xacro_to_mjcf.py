@@ -1134,15 +1134,12 @@ def print_mjx_allocation_observation_check(
         print("[WARN] Requested njmax is below the sampled per-world nefc recommendation.")
 
 
-# Fail early if the generated scene cannot even be copied to MJX.
-def check_mjx(
+# Fail early if the generated scene cannot be copied to MJX-Warp.
+def check_mjx_warp(
     model: mujoco.MjModel,
     mjx_warp_naconmax: int,
     mjx_warp_njmax: int,
 ) -> None:
-    mjx.put_model(model, impl="jax")
-    print("[INFO] MJX JAX put_model check passed.")
-
     try:
         mjx.put_model(model, impl="warp")
         mjx.make_data(
@@ -1151,10 +1148,10 @@ def check_mjx(
             naconmax=mjx_warp_naconmax,
             njmax=mjx_warp_njmax,
         )
-        print("[INFO] MJX Warp put_model check passed.")
-        print("[INFO] MJX Warp make_data allocation check passed.")
+        print("[INFO] MJX-Warp put_model check passed.")
+        print("[INFO] MJX-Warp make_data allocation check passed.")
     except Exception as exception:
-        print(f"[WARN] MJX Warp allocation check failed: {exception}")
+        print(f"[WARN] MJX-Warp check failed: {exception}")
 
 
 # Write the smallest useful scene wrapper around the converted robot.
@@ -1478,7 +1475,7 @@ def main() -> int:
         )
 
     if not args.skip_mjx_check:
-        check_mjx(
+        check_mjx_warp(
             model=compiled_scene_model,
             mjx_warp_naconmax=args.mjx_warp_naconmax,
             mjx_warp_njmax=args.mjx_warp_njmax,
