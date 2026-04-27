@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import math
 import random
 import re
@@ -21,6 +22,14 @@ from mujoco import mjx
 
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
 DEFAULT_CONTACT_EXCLUDES = [("joint0", "joint0_distal")]
+
+# Only synthesize collisions for links that are intentionally simplified later.
+# Converting every visual-only link into collision would make decorative meshes
+# or empty kinematic helper links collide accidentally. The RobCo end-effector
+# link is named "tool", and this script later replaces "tool_collision" with a
+# fitted primitive, so using the visual mesh here is only a temporary fitting
+# source for tools that ship without a dedicated collision mesh.
+FALLBACK_COLLISION_FROM_VISUAL_LINK_NAMES = {"tool"}
 
 GEOM_TYPE_NAMES = {
     int(mujoco.mjtGeom.mjGEOM_PLANE): "plane",
@@ -85,12 +94,171 @@ def run_xacro(xacro_file_path: Path) -> str:
     return completed_process.stdout
 
 
+def get_xml_local_tag(element: ElementTree.Element) -> str:
+    return element.tag.split("}", maxsplit=1)[-1]
+
+
 # ROS-only tags are irrelevant for MuJoCo and may confuse the importer.
 def strip_ros_only_urdf_tags(robot_element: ElementTree.Element) -> None:
     for child_element in list(robot_element):
-        tag_without_namespace = child_element.tag.split("}", maxsplit=1)[-1]
+        tag_without_namespace = get_xml_local_tag(child_element)
         if tag_without_namespace not in TOP_LEVEL_URDF_TAGS_TO_KEEP:
             robot_element.remove(child_element)
+
+
+def remove_empty_mesh_children(geometry_element: ElementTree.Element) -> int:
+    removed_count = 0
+
+    for mesh_element in list(geometry_element.findall("mesh")):
+        mesh_filename = mesh_element.attrib.get("filename")
+        if mesh_filename is None or not mesh_filename.strip():
+            geometry_element.remove(mesh_element)
+            removed_count += 1
+
+    return removed_count
+
+
+def geometry_element_has_usable_geometry(geometry_element: ElementTree.Element) -> bool:
+    geometry_children = list(geometry_element)
+    if not geometry_children:
+        return False
+
+    for geometry_child in geometry_children:
+        geometry_type = get_xml_local_tag(geometry_child)
+
+        if geometry_type == "mesh":
+            mesh_filename = geometry_child.attrib.get("filename")
+            if mesh_filename is not None and mesh_filename.strip():
+                return True
+            continue
+
+        return True
+
+    return False
+
+
+def remove_unusable_collision_elements(link_element: ElementTree.Element) -> int:
+    removed_count = 0
+
+    for collision_element in list(link_element.findall("collision")):
+        geometry_element = collision_element.find("geometry")
+
+        if geometry_element is not None:
+            remove_empty_mesh_children(geometry_element)
+
+        if geometry_element is None or not geometry_element_has_usable_geometry(geometry_element):
+            link_element.remove(collision_element)
+            removed_count += 1
+
+    return removed_count
+
+
+def link_has_usable_collision_geometry(link_element: ElementTree.Element) -> bool:
+    for collision_element in link_element.findall("collision"):
+        geometry_element = collision_element.find("geometry")
+        if geometry_element is not None and geometry_element_has_usable_geometry(geometry_element):
+            return True
+
+    return False
+
+
+def find_first_visual_mesh_geometry(
+    link_element: ElementTree.Element,
+) -> tuple[ElementTree.Element, ElementTree.Element, str] | None:
+    for visual_element in link_element.findall("visual"):
+        geometry_element = visual_element.find("geometry")
+        if geometry_element is None:
+            continue
+
+        mesh_element = geometry_element.find("mesh")
+        if mesh_element is None:
+            continue
+
+        mesh_filename = mesh_element.attrib.get("filename")
+        if mesh_filename is None or not mesh_filename.strip():
+            continue
+
+        return visual_element, geometry_element, mesh_filename.strip()
+
+    return None
+
+
+def insert_collision_element_into_link(
+    link_element: ElementTree.Element,
+    collision_element: ElementTree.Element,
+) -> None:
+    insert_index = len(link_element)
+
+    for index, child_element in enumerate(list(link_element)):
+        if get_xml_local_tag(child_element) == "inertial":
+            insert_index = index
+            break
+
+    link_element.insert(insert_index, collision_element)
+
+
+def add_configured_collision_fallbacks_from_visuals(
+    robot_element: ElementTree.Element,
+    fallback_link_names: set[str],
+) -> None:
+    removed_invalid_collision_count = 0
+    missing_collision_before_fallback: list[str] = []
+    missing_collision_after_fallback: list[str] = []
+    added_fallback_count = 0
+
+    for link_element in robot_element.findall("link"):
+        link_name = link_element.attrib.get("name", "<unnamed>")
+        removed_invalid_collision_count += remove_unusable_collision_elements(link_element)
+
+        if link_has_usable_collision_geometry(link_element):
+            continue
+
+        missing_collision_before_fallback.append(link_name)
+
+        if link_name not in fallback_link_names:
+            missing_collision_after_fallback.append(link_name)
+            continue
+
+        visual_mesh_match = find_first_visual_mesh_geometry(link_element)
+        if visual_mesh_match is None:
+            print(f"[WARN] Link {link_name!r} has no usable collision geometry and no usable visual mesh fallback; it will remain non-colliding.")
+            missing_collision_after_fallback.append(link_name)
+            continue
+
+        visual_element, visual_geometry_element, visual_mesh_filename = visual_mesh_match
+
+        collision_element = ElementTree.Element("collision")
+
+        visual_origin_element = visual_element.find("origin")
+        if visual_origin_element is not None:
+            collision_element.append(copy.deepcopy(visual_origin_element))
+
+        collision_element.append(copy.deepcopy(visual_geometry_element))
+        insert_collision_element_into_link(link_element, collision_element)
+
+        added_fallback_count += 1
+        print(
+            f"[INFO] Added fallback collision to link {link_name!r} from its visual mesh "
+            f"{visual_mesh_filename!r}. This is used as the source for later primitive fitting."
+        )
+
+        if not link_has_usable_collision_geometry(link_element):
+            missing_collision_after_fallback.append(link_name)
+
+    if removed_invalid_collision_count > 0:
+        print(f"[WARN] Removed {removed_invalid_collision_count} unusable URDF collision element(s).")
+
+    if missing_collision_before_fallback:
+        print("[WARN] URDF links without usable collision geometry before fallback:")
+        for link_name in missing_collision_before_fallback:
+            print(f"  {link_name}")
+
+    if missing_collision_after_fallback:
+        print("[WARN] URDF links still without usable collision geometry after fallback:")
+        for link_name in missing_collision_after_fallback:
+            print(f"  {link_name}")
+
+    print(f"[INFO] Added {added_fallback_count} fallback collision mesh(es) from visual mesh data.")
 
 
 # Keep visuals during conversion to inspect model manually in viewer.
@@ -237,6 +405,9 @@ def rewrite_mesh_paths(
         if mesh_filename is None:
             continue
 
+        if not mesh_filename.strip():
+            raise ValueError("Found <mesh> element with an empty filename after collision-fallback cleanup.")
+
         source_mesh_path, package_name = resolve_mesh_path(mesh_filename, xacro_file_path)
         target_mesh_path = copy_or_convert_mesh(source_mesh_path, assets_dir, package_name)
         mesh_element.set("filename", target_mesh_path.relative_to(output_dir).as_posix())
@@ -268,6 +439,10 @@ def write_cleaned_urdf(
         robot_element=robot_element,
         keep_visuals=keep_visuals,
         preserve_static_bodies=preserve_static_bodies,
+    )
+    add_configured_collision_fallbacks_from_visuals(
+        robot_element=robot_element,
+        fallback_link_names=FALLBACK_COLLISION_FROM_VISUAL_LINK_NAMES,
     )
     rewrite_mesh_paths(
         robot_element=robot_element,
@@ -703,6 +878,43 @@ def print_compiled_geom_audit(
         print(f"[WARN] Collision meshes above vertex threshold ({collision_mesh_vertex_warning_threshold} vertices):")
         for geom_description in large_collision_meshes:
             print(f"  {geom_description}")
+
+
+def print_compiled_body_collision_coverage(
+    model: mujoco.MjModel,
+    max_bodies_to_print: int,
+) -> None:
+    collidable_geom_names_by_body_id: dict[int, list[str]] = {body_id: [] for body_id in range(model.nbody)}
+
+    for geom_id in range(model.ngeom):
+        if not compiled_geom_can_collide(model, geom_id):
+            continue
+
+        body_id = int(model.geom_bodyid[geom_id])
+        geom_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_GEOM, geom_id)
+        collidable_geom_names_by_body_id[body_id].append(geom_name)
+
+    bodies_without_direct_collision: list[str] = []
+
+    for body_id in range(1, model.nbody):
+        body_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_BODY, body_id)
+        if not collidable_geom_names_by_body_id.get(body_id):
+            bodies_without_direct_collision.append(body_name)
+
+    print("[INFO] Compiled body collision coverage:")
+    print("  Bodies are listed here if they own no collidable geom directly.")
+    print("  Empty transform/helper bodies may be intentional, but unexpected tool bodies are not.")
+    print(f"  non-world bodies:                       {max(model.nbody - 1, 0)}")
+    print(f"  bodies without direct collidable geoms: {len(bodies_without_direct_collision)}")
+
+    if bodies_without_direct_collision:
+        print("[WARN] Bodies without direct collidable geoms:")
+        for body_name in bodies_without_direct_collision[:max_bodies_to_print]:
+            print(f"  {body_name}")
+
+        hidden_count = len(bodies_without_direct_collision) - max_bodies_to_print
+        if hidden_count > 0:
+            print(f"  ... {hidden_count} more bodies not printed")
 
 
 # Print mesh sizes from the compiled model rather than guessing from XML.
@@ -1327,6 +1539,7 @@ def validate_args(args: argparse.Namespace) -> None:
 
     if args.mjx_warp_njmax < 1:
         raise ValueError("--mjx-warp-njmax must be at least 1.")
+
     if args.tool_collision_fitscale <= 0.0:
         raise ValueError("--tool-collision-fitscale must be positive.")
 
@@ -1451,6 +1664,11 @@ def main() -> int:
     print_compiled_geom_audit(
         model=compiled_scene_model,
         collision_mesh_vertex_warning_threshold=args.collision_mesh_vertex_warning_threshold,
+    )
+
+    print_compiled_body_collision_coverage(
+        model=compiled_scene_model,
+        max_bodies_to_print=args.max_contact_pairs_to_print,
     )
 
     print_collision_pair_audit(
