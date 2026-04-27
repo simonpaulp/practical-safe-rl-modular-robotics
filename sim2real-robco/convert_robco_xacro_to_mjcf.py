@@ -59,6 +59,30 @@ class ContactSamplingSummary:
     max_robot_only_ncon: int
 
 
+@dataclass(frozen=True)
+class ManualCollisionOverride:
+    mesh_file_suffix: str
+    geom_type: str
+    pos: str
+    size: str
+    reason: str
+
+
+MANUAL_TOOL_COLLISION_OVERRIDES = [
+    ManualCollisionOverride(
+        mesh_file_suffix="1002_E86-IO-ISO50/E86-IO-ISO50.stl",
+        geom_type="cylinder",
+        pos="0 0 0.04",
+        size="0.055 0.038",
+        reason=(
+            "The automatic MuJoCo mesh-to-primitive fitting aligns this mostly cylindrical "
+            "tool with the mesh principal axes, which produces a visibly tilted primitive. "
+            "Use a manually body-frame-aligned cylinder instead."
+        ),
+    ),
+]
+
+
 def get_repo_root_dir() -> Path:
     return Path(__file__).resolve().parents[1]
 
@@ -694,6 +718,109 @@ def ensure_mjcf_compiler_fitaabb(robot_mjcf_path: Path) -> None:
 
     compiler_element.set("fitaabb", "true")
     write_xml(tree, robot_mjcf_path)
+
+
+def get_mjcf_mesh_file_by_name(mujoco_element: ElementTree.Element) -> dict[str, str]:
+    mesh_file_by_name: dict[str, str] = {}
+
+    asset_element = mujoco_element.find("asset")
+    if asset_element is None:
+        return mesh_file_by_name
+
+    for mesh_element in asset_element.findall("mesh"):
+        mesh_name = mesh_element.attrib.get("name")
+        mesh_file = mesh_element.attrib.get("file")
+
+        if mesh_name is None or mesh_file is None:
+            continue
+
+        if mesh_name in mesh_file_by_name:
+            raise RuntimeError(f"Duplicate MJCF mesh asset name found: {mesh_name!r}")
+
+        mesh_file_by_name[mesh_name] = mesh_file.replace("\\", "/")
+
+    return mesh_file_by_name
+
+
+def find_single_named_geom(
+    mujoco_element: ElementTree.Element,
+    geom_name: str,
+) -> ElementTree.Element | None:
+    matching_geom_elements = [geom_element for geom_element in mujoco_element.findall(".//geom") if geom_element.attrib.get("name") == geom_name]
+
+    if not matching_geom_elements:
+        return None
+
+    if len(matching_geom_elements) > 1:
+        raise RuntimeError(f"Expected one geom named {geom_name!r}, found {len(matching_geom_elements)}.")
+
+    return matching_geom_elements[0]
+
+
+def apply_manual_tool_collision_override_if_needed(
+    robot_mjcf_path: Path,
+    geom_name: str,
+    manual_collision_overrides: list[ManualCollisionOverride],
+) -> bool:
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+
+    geom_element = find_single_named_geom(mujoco_element, geom_name)
+    if geom_element is None:
+        print(f"[WARN] Could not apply manual collision override: geom {geom_name!r} was not found.")
+        return False
+
+    mesh_name = geom_element.attrib.get("mesh")
+    if mesh_name is None:
+        print(f"[INFO] No manual collision override applied to {geom_name!r}: geom does not reference a mesh.")
+        return False
+
+    mesh_file_by_name = get_mjcf_mesh_file_by_name(mujoco_element)
+    mesh_file = mesh_file_by_name.get(mesh_name)
+
+    if mesh_file is None:
+        print(f"[WARN] Could not apply manual collision override to {geom_name!r}: mesh asset {mesh_name!r} has no file entry.")
+        return False
+
+    normalized_mesh_file = mesh_file.replace("\\", "/")
+
+    for manual_collision_override in manual_collision_overrides:
+        if not normalized_mesh_file.endswith(manual_collision_override.mesh_file_suffix):
+            continue
+
+        # This override intentionally removes the mesh reference. Otherwise MuJoCo
+        # treats a primitive with mesh="..." as a fitted primitive and may rotate it
+        # according to the mesh asset's fitted/principal-axis frame. For this RobCo
+        # 1002 tool, a simple body-frame cylinder is a better approximation.
+        for attribute_name in [
+            "mesh",
+            "fitscale",
+            "quat",
+            "euler",
+            "axisangle",
+            "xyaxes",
+            "zaxis",
+            "fromto",
+        ]:
+            geom_element.attrib.pop(attribute_name, None)
+
+        geom_element.set("type", manual_collision_override.geom_type)
+        geom_element.set("pos", manual_collision_override.pos)
+        geom_element.set("size", manual_collision_override.size)
+
+        write_xml(tree, robot_mjcf_path)
+
+        print(
+            f"[INFO] Applied manual collision override to {geom_name!r} for mesh file "
+            f"{normalized_mesh_file!r}: type={manual_collision_override.geom_type!r}, "
+            f"pos={manual_collision_override.pos!r}, size={manual_collision_override.size!r}."
+        )
+        print(f"[INFO] Manual collision override reason: {manual_collision_override.reason}")
+
+        return True
+
+    print(f"[INFO] No manual collision override applied to {geom_name!r}: mesh file {normalized_mesh_file!r} does not match any configured override.")
+    return False
 
 
 # Replace a named collision mesh geom with a MuJoCo-fitted primitive.
@@ -1610,18 +1737,27 @@ def main() -> int:
 
     print("Finished naming collision mesh geoms.")
 
-    ensure_mjcf_compiler_fitaabb(
-        robot_mjcf_path=robot_mjcf_path,
-    )
-
-    simplify_named_collision_mesh_geom(
+    manual_tool_collision_override_applied = apply_manual_tool_collision_override_if_needed(
         robot_mjcf_path=robot_mjcf_path,
         geom_name="tool_collision",
-        primitive_type=args.tool_collision_primitive,
-        fitscale=args.tool_collision_fitscale,
+        manual_collision_overrides=MANUAL_TOOL_COLLISION_OVERRIDES,
     )
 
-    print("Finished simplifying tool collision geom.")
+    if not manual_tool_collision_override_applied:
+        ensure_mjcf_compiler_fitaabb(
+            robot_mjcf_path=robot_mjcf_path,
+        )
+
+        simplify_named_collision_mesh_geom(
+            robot_mjcf_path=robot_mjcf_path,
+            geom_name="tool_collision",
+            primitive_type=args.tool_collision_primitive,
+            fitscale=args.tool_collision_fitscale,
+        )
+
+        print("Finished simplifying tool collision geom with generic MuJoCo mesh fitting.")
+    else:
+        print("Finished simplifying tool collision geom with a manual mesh-specific override.")
 
     assign_geom_visualization_groups(
         robot_mjcf_path=robot_mjcf_path,
