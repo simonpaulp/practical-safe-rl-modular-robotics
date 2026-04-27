@@ -507,6 +507,57 @@ def add_position_actuators(
     write_xml(tree, robot_mjcf_path)
 
 
+# Ensure primitive fitting to mesh assets uses an explicit compiler policy.
+def ensure_mjcf_compiler_fitaabb(robot_mjcf_path: Path) -> None:
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+
+    compiler_element = mujoco_element.find("compiler")
+    if compiler_element is None:
+        compiler_element = ElementTree.Element("compiler")
+        mujoco_element.insert(0, compiler_element)
+
+    compiler_element.set("fitaabb", "true")
+    write_xml(tree, robot_mjcf_path)
+
+
+# Replace a named collision mesh geom with a MuJoCo-fitted primitive.
+def simplify_named_collision_mesh_geom(
+    robot_mjcf_path: Path,
+    geom_name: str,
+    primitive_type: str,
+    fitscale: float,
+) -> None:
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+
+    matching_geom_elements = [geom_element for geom_element in mujoco_element.findall(".//geom") if geom_element.attrib.get("name") == geom_name]
+
+    if not matching_geom_elements:
+        print(f"[WARN] Could not simplify {geom_name}: geom was not found.")
+        return
+
+    if len(matching_geom_elements) > 1:
+        raise RuntimeError(f"Expected one geom named {geom_name}, found {len(matching_geom_elements)}.")
+
+    geom_element = matching_geom_elements[0]
+    mesh_name = geom_element.attrib.get("mesh")
+
+    if mesh_name is None:
+        print(f"[WARN] Could not simplify {geom_name}: geom does not reference a mesh.")
+        return
+
+    if is_non_colliding_xml_geom(geom_element):
+        print(f"[WARN] Could not simplify {geom_name}: geom is non-colliding.")
+        return
+
+    original_type = geom_element.attrib.get("type", "mesh")
+    geom_element.set("type", primitive_type)
+    geom_element.set("fitscale", f"{fitscale:g}")
+
+    write_xml(tree, robot_mjcf_path)
+
+    print(f"[INFO] Simplified {geom_name}: type {original_type!r} -> {primitive_type!r}, mesh={mesh_name!r}, fitscale={fitscale:g}.")
 # Make mesh paths relative if MuJoCo saved absolute paths inside the generated MJCF.
 def rewrite_mjcf_mesh_paths(robot_mjcf_path: Path, output_dir: Path) -> None:
     tree = ElementTree.parse(robot_mjcf_path)
@@ -705,7 +756,6 @@ def print_collision_pair_audit(
 
     print("[INFO] Collision-pair audit from contype/conaffinity only:")
     print("  This is an upper-bound-style check. Actual MuJoCo contact generation applies more filters.")
-    print("Important note: This will be heavily polluted by collisions with the floor due to the random configs")
     print(f"  collidable geoms:                    {len(collidable_geom_ids)}")
     print(f"  bitmask-compatible pairs:            {possible_pair_count}")
     print(f"  pairs involving at least one mesh:   {possible_mesh_involved_pair_count}")
@@ -1206,6 +1256,24 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Skip mjx.put_model and MJX-Warp allocation checks.",
     )
+    parser.add_argument(
+        "--simplify-tool-collision",
+        default=True,
+        action="store_true",
+        help="Replace tool_collision mesh geom with a MuJoCo-fitted primitive.",
+    )
+    parser.add_argument(
+        "--tool-collision-primitive",
+        choices=["box", "sphere", "capsule", "cylinder", "ellipsoid"],
+        default="box",
+        help="Primitive type used when simplifying tool_collision.",
+    )
+    parser.add_argument(
+        "--tool-collision-fitscale",
+        type=float,
+        default=1.0,
+        help="Scale applied to the fitted tool collision primitive.",
+    )
     return parser.parse_args()
 
 
@@ -1234,6 +1302,8 @@ def validate_args(args: argparse.Namespace) -> None:
 
     if args.mjx_warp_njmax < 1:
         raise ValueError("--mjx-warp-njmax must be at least 1.")
+    if args.tool_collision_fitscale <= 0.0:
+        raise ValueError("--tool-collision-fitscale must be positive.")
 
 
 # Combine default and user-requested contact excludes.
@@ -1301,6 +1371,20 @@ def main() -> int:
     )
 
     print("Finished naming collision mesh geoms.")
+
+    if args.simplify_tool_collision:
+        ensure_mjcf_compiler_fitaabb(
+            robot_mjcf_path=robot_mjcf_path,
+        )
+
+    simplify_named_collision_mesh_geom(
+        robot_mjcf_path=robot_mjcf_path,
+        geom_name="tool_collision",
+        primitive_type=args.tool_collision_primitive,
+        fitscale=args.tool_collision_fitscale,
+    )
+
+    print("Finished simplifying tool collision geom.")
 
     add_position_actuators(
         robot_mjcf_path=robot_mjcf_path,
