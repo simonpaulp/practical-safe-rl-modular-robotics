@@ -274,6 +274,76 @@ def parse_float(value: str | None) -> float | None:
     return float(value)
 
 
+# Treat only explicit contype=0 and conaffinity=0 as definitely non-colliding.
+def is_non_colliding_xml_geom(geom_element: ElementTree.Element) -> bool:
+    contype = parse_float(geom_element.attrib.get("contype"))
+    conaffinity = parse_float(geom_element.attrib.get("conaffinity"))
+    return contype == 0.0 and conaffinity == 0.0
+
+
+# Name only mesh geoms that can participate in collision.
+def is_collision_mesh_xml_geom(geom_element: ElementTree.Element) -> bool:
+    geom_type = geom_element.attrib.get("type")
+    mesh_name = geom_element.attrib.get("mesh")
+
+    if geom_type != "mesh":
+        return False
+
+    if mesh_name is None:
+        return False
+
+    return not is_non_colliding_xml_geom(geom_element)
+
+
+# Avoid duplicate geom names when editing generated MJCF.
+def make_unique_name(candidate_name: str, existing_names: set[str]) -> str:
+    if candidate_name not in existing_names:
+        return candidate_name
+
+    suffix = 2
+    while f"{candidate_name}_{suffix}" in existing_names:
+        suffix += 1
+
+    return f"{candidate_name}_{suffix}"
+
+
+# Add stable names to generated collision mesh geoms for contact debugging.
+def name_collision_mesh_geoms(robot_mjcf_path: Path) -> None:
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    existing_geom_names = {geom_element.attrib["name"] for geom_element in mujoco_element.findall(".//geom") if "name" in geom_element.attrib}
+
+    renamed_count = 0
+
+    for body_element in mujoco_element.findall(".//body"):
+        body_name = body_element.attrib.get("name")
+        if body_name is None:
+            continue
+
+        collision_mesh_geom_elements = [geom_element for geom_element in body_element.findall("geom") if is_collision_mesh_xml_geom(geom_element)]
+
+        for index, geom_element in enumerate(collision_mesh_geom_elements, start=1):
+            if "name" in geom_element.attrib:
+                continue
+
+            safe_body_name = sanitize_name(body_name)
+
+            if len(collision_mesh_geom_elements) == 1:
+                candidate_name = f"{safe_body_name}_collision"
+            else:
+                candidate_name = f"{safe_body_name}_collision_{index}"
+
+            geom_name = make_unique_name(candidate_name, existing_geom_names)
+            geom_element.set("name", geom_name)
+            existing_geom_names.add(geom_name)
+            renamed_count += 1
+
+    if renamed_count > 0:
+        write_xml(tree, robot_mjcf_path)
+
+    print(f"[INFO] Named {renamed_count} collision mesh geoms.")
+
+
 # Extract movable URDF joints so we can add a minimal controllable actuator block.
 def get_movable_joint_limits(cleaned_urdf_path: Path) -> dict[str, dict[str, float | None]]:
     tree = ElementTree.parse(cleaned_urdf_path)
@@ -570,7 +640,13 @@ def main() -> int:
         output_dir=output_dir,
     )
 
-    print("Finished rewriting mesh paths")
+    print("Finished rewriting mesh paths.")
+
+    name_collision_mesh_geoms(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished naming collision mesh geoms.")
 
     add_position_actuators(
         robot_mjcf_path=robot_mjcf_path,
