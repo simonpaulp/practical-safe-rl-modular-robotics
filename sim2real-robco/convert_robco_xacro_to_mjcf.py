@@ -683,8 +683,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except Exception as exception:
-        print(f"[ERROR] {exception}", file=sys.stderr)
-        raise SystemExit(1)
+    sys.exit(main())
