@@ -371,6 +371,72 @@ def rewrite_mjcf_mesh_paths(robot_mjcf_path: Path, output_dir: Path) -> None:
         write_xml(tree, robot_mjcf_path)
 
 
+# Get a MuJoCo object name without leaking None into printed tables.
+def get_mujoco_name(model: mujoco.MjModel, object_type: mujoco.mjtObj, object_id: int) -> str:
+    name = mujoco.mj_id2name(model, object_type, object_id)
+    if name is None:
+        return f"<unnamed:{object_id}>"
+    return name
+
+
+# Match the compiled model's actual contact bitmask state.
+def compiled_geom_can_collide(model: mujoco.MjModel, geom_id: int) -> bool:
+    contype = int(model.geom_contype[geom_id])
+    conaffinity = int(model.geom_conaffinity[geom_id])
+    return contype != 0 or conaffinity != 0
+
+
+# Print mesh sizes from the compiled model rather than guessing from XML.
+def print_used_mesh_vertex_counts(mjcf_path: Path) -> None:
+    model = mujoco.MjModel.from_xml_path(str(mjcf_path))
+    used_meshes: dict[int, dict[str, object]] = {}
+
+    for geom_id in range(model.ngeom):
+        geom_type = int(model.geom_type[geom_id])
+        if geom_type != int(mujoco.mjtGeom.mjGEOM_MESH):
+            continue
+
+        mesh_id = int(model.geom_dataid[geom_id])
+        geom_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_GEOM, geom_id)
+        mesh_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_MESH, mesh_id)
+        body_id = int(model.geom_bodyid[geom_id])
+        body_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_BODY, body_id)
+
+        if mesh_id not in used_meshes:
+            used_meshes[mesh_id] = {
+                "mesh_name": mesh_name,
+                "vertex_count": int(model.mesh_vertnum[mesh_id]),
+                "face_count": int(model.mesh_facenum[mesh_id]),
+                "collision_refs": [],
+                "visual_refs": [],
+            }
+
+        reference = f"{geom_name}({body_name})"
+        if compiled_geom_can_collide(model, geom_id):
+            used_meshes[mesh_id]["collision_refs"].append(reference)
+        else:
+            used_meshes[mesh_id]["visual_refs"].append(reference)
+
+    print("[INFO] Used mesh vertex counts:")
+    print(f"{'mesh':50} {'vertices':>10} {'faces':>10} {'collision refs':>15} {'visual refs':>12}")
+
+    for mesh_id in sorted(used_meshes):
+        mesh_info = used_meshes[mesh_id]
+        mesh_name = str(mesh_info["mesh_name"])
+        vertex_count = int(mesh_info["vertex_count"])
+        face_count = int(mesh_info["face_count"])
+        collision_refs = list(mesh_info["collision_refs"])
+        visual_refs = list(mesh_info["visual_refs"])
+
+        print(f"{mesh_name:50} {vertex_count:10d} {face_count:10d} {len(collision_refs):15d} {len(visual_refs):12d}")
+
+        if collision_refs:
+            print(f"  collision: {', '.join(collision_refs)}")
+
+        if visual_refs:
+            print(f"  visual:    {', '.join(visual_refs)}")
+
+
 # Write the smallest useful scene wrapper around the converted robot.
 def write_scene_xml(output_dir: Path, model_name: str) -> Path:
     scene_xml_path = output_dir / "scene.xml"
@@ -521,6 +587,10 @@ def main() -> int:
     )
 
     print("Finished writing scene xml.")
+
+    print_used_mesh_vertex_counts(
+        mjcf_path=scene_xml_path,
+    )
 
     if not args.skip_mjx_check:
         check_mjx(scene_xml_path)
