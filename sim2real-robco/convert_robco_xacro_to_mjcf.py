@@ -643,6 +643,7 @@ def print_collision_pair_audit(
 
     print("[INFO] Collision-pair audit from contype/conaffinity only:")
     print("  This is an upper-bound-style check. Actual MuJoCo contact generation applies more filters.")
+    print("Important note: This will be heavily polluted by collisions with the floor due to the random configs")
     print(f"  collidable geoms:                    {len(collidable_geom_ids)}")
     print(f"  bitmask-compatible pairs:            {possible_pair_count}")
     print(f"  pairs involving at least one mesh:   {possible_mesh_involved_pair_count}")
