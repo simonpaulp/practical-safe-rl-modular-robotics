@@ -68,6 +68,18 @@ class ManualCollisionOverride:
     reason: str
 
 
+@dataclass(frozen=True)
+class JointControlConfig:
+    actuator_kp: float
+    actuator_dampratio: float
+    actuator_ctrlrange: tuple[float, float] | None
+    actuator_forcerange: tuple[float, float] | None
+    joint_damping: float
+    joint_frictionloss: float
+    joint_armature: float
+    joint_actuatorfrcrange: tuple[float, float] | None
+
+
 MANUAL_TOOL_COLLISION_OVERRIDES = [
     ManualCollisionOverride(
         mesh_file_suffix="1002_E86-IO-ISO50/E86-IO-ISO50.stl",
@@ -81,6 +93,44 @@ MANUAL_TOOL_COLLISION_OVERRIDES = [
         ),
     ),
 ]
+
+# These values intentionally live in code rather than runtime args so that a
+# generated robot is reproducible from the script alone. Replace the defaults or
+# add entries to JOINT_CONTROL_CONFIG_BY_NAME when identified per-joint values
+# from measurements/manufacturer data are available.
+DEFAULT_ACTUATOR_FORCE_LIMIT = 50.0
+
+DEFAULT_JOINT_CONTROL_CONFIG = JointControlConfig(
+    actuator_kp=100.0,
+    actuator_dampratio=1.0,
+    # None means: copy the URDF/MJCF joint limits into actuator ctrlrange when the joint has finite lower/upper limits.
+    actuator_ctrlrange=None,
+    # None means: use URDF effort when available, otherwise use DEFAULT_ACTUATOR_FORCE_LIMIT.
+    actuator_forcerange=None,
+    # Passive joint mechanics belong on <joint>, not on the generated controller.
+    joint_damping=1.0,
+    joint_frictionloss=0.01,
+    joint_armature=0.01,
+    # None means: mirror the resolved actuator forcerange as a total joint-side actuator-force limit.
+    # Override this when the joint torque limit differs from the individual generated position-servo force limit.
+    joint_actuatorfrcrange=None,
+)
+
+# Add exact joint-name overrides here. Any movable joint not listed uses
+# DEFAULT_JOINT_CONTROL_CONFIG. Keep controller parameters in the actuator
+# fields and passive/mechanical parameters in the joint fields.
+JOINT_CONTROL_CONFIG_BY_NAME: dict[str, JointControlConfig] = {
+    # "joint0": JointControlConfig(
+    #     actuator_kp=100.0,
+    #     actuator_dampratio=1.0,
+    #     actuator_ctrlrange=None,
+    #     actuator_forcerange=(-50.0, 50.0),
+    #     joint_damping=1.0,
+    #     joint_frictionloss=0.01,
+    #     joint_armature=0.01,
+    #     joint_actuatorfrcrange=(-50.0, 50.0),
+    # ),
+}
 
 
 def get_repo_root_dir() -> Path:
@@ -667,12 +717,192 @@ def get_movable_joint_limits(cleaned_urdf_path: Path) -> dict[str, dict[str, flo
     return joint_limits
 
 
+def format_xml_float(value: float) -> str:
+    return f"{value:g}"
+
+
+def format_xml_range(value_range: tuple[float, float]) -> str:
+    lower, upper = value_range
+    return f"{format_xml_float(lower)} {format_xml_float(upper)}"
+
+
+def validate_finite_non_negative(
+    joint_name: str,
+    attribute_name: str,
+    value: float,
+) -> None:
+    if not math.isfinite(value):
+        raise ValueError(f"{attribute_name} for joint {joint_name!r} is not finite: {value}")
+
+    if value < 0.0:
+        raise ValueError(f"{attribute_name} for joint {joint_name!r} must be non-negative: {value}")
+
+
+def validate_range(
+    joint_name: str,
+    attribute_name: str,
+    value_range: tuple[float, float],
+    allow_equal: bool,
+) -> None:
+    lower, upper = value_range
+
+    if not math.isfinite(lower) or not math.isfinite(upper):
+        raise ValueError(f"{attribute_name} for joint {joint_name!r} is not finite: {value_range}")
+
+    if allow_equal:
+        if lower > upper:
+            raise ValueError(f"{attribute_name} for joint {joint_name!r} must satisfy lower <= upper: {value_range}")
+    else:
+        if lower >= upper:
+            raise ValueError(f"{attribute_name} for joint {joint_name!r} must satisfy lower < upper: {value_range}")
+
+
+def get_joint_control_config(joint_name: str) -> JointControlConfig:
+    return JOINT_CONTROL_CONFIG_BY_NAME.get(joint_name, DEFAULT_JOINT_CONTROL_CONFIG)
+
+
+def validate_joint_control_config(
+    joint_name: str,
+    config: JointControlConfig,
+) -> None:
+    validate_finite_non_negative(joint_name, "actuator_kp", config.actuator_kp)
+    validate_finite_non_negative(joint_name, "actuator_dampratio", config.actuator_dampratio)
+    validate_finite_non_negative(joint_name, "joint_damping", config.joint_damping)
+    validate_finite_non_negative(joint_name, "joint_frictionloss", config.joint_frictionloss)
+    validate_finite_non_negative(joint_name, "joint_armature", config.joint_armature)
+
+    if config.actuator_ctrlrange is not None:
+        validate_range(joint_name, "actuator_ctrlrange", config.actuator_ctrlrange, allow_equal=False)
+
+    if config.actuator_forcerange is not None:
+        validate_range(joint_name, "actuator_forcerange", config.actuator_forcerange, allow_equal=True)
+
+    if config.joint_actuatorfrcrange is not None:
+        validate_range(joint_name, "joint_actuatorfrcrange", config.joint_actuatorfrcrange, allow_equal=False)
+
+
+def resolve_actuator_ctrlrange(
+    joint_name: str,
+    limits: dict[str, float | None],
+    config: JointControlConfig,
+) -> tuple[float, float] | None:
+    if config.actuator_ctrlrange is not None:
+        return config.actuator_ctrlrange
+
+    lower = limits["lower"]
+    upper = limits["upper"]
+
+    if lower is not None and upper is not None and lower < upper:
+        return lower, upper
+
+    print(f"[WARN] No actuator ctrlrange set for joint {joint_name!r}: no config override and no valid URDF lower/upper limits.")
+    return None
+
+
+def resolve_actuator_forcerange(
+    limits: dict[str, float | None],
+    config: JointControlConfig,
+) -> tuple[float, float]:
+    if config.actuator_forcerange is not None:
+        return config.actuator_forcerange
+
+    effort = limits["effort"]
+    force_limit = effort if effort is not None and effort > 0.0 else DEFAULT_ACTUATOR_FORCE_LIMIT
+    return -force_limit, force_limit
+
+
+def resolve_joint_actuatorfrcrange(
+    limits: dict[str, float | None],
+    config: JointControlConfig,
+) -> tuple[float, float]:
+    if config.joint_actuatorfrcrange is not None:
+        return config.joint_actuatorfrcrange
+
+    return resolve_actuator_forcerange(limits, config)
+
+
+def get_named_mjcf_joint_elements(mujoco_element: ElementTree.Element) -> dict[str, ElementTree.Element]:
+    joint_elements_by_name: dict[str, ElementTree.Element] = {}
+
+    for joint_element in mujoco_element.findall(".//joint"):
+        joint_name = joint_element.attrib.get("name")
+        if joint_name is None:
+            continue
+
+        if joint_name in joint_elements_by_name:
+            raise RuntimeError(f"Duplicate MJCF joint name found: {joint_name!r}")
+
+        joint_elements_by_name[joint_name] = joint_element
+
+    return joint_elements_by_name
+
+
+def warn_about_unused_joint_control_overrides(movable_joint_names: set[str]) -> None:
+    unused_override_names = sorted(set(JOINT_CONTROL_CONFIG_BY_NAME) - movable_joint_names)
+
+    if not unused_override_names:
+        return
+
+    print("[WARN] Joint-control overrides configured for non-movable or missing joints:")
+    for joint_name in unused_override_names:
+        print(f"  {joint_name}")
+
+
+# Apply passive joint mechanics and joint-level total actuator torque limits.
+def apply_joint_dynamics_and_limits(
+    robot_mjcf_path: Path,
+    cleaned_urdf_path: Path,
+) -> None:
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+
+    movable_joint_limits = get_movable_joint_limits(cleaned_urdf_path)
+    joint_elements_by_name = get_named_mjcf_joint_elements(mujoco_element)
+
+    missing_joint_names: list[str] = []
+    applied_count = 0
+
+    for joint_name, limits in movable_joint_limits.items():
+        joint_element = joint_elements_by_name.get(joint_name)
+        if joint_element is None:
+            missing_joint_names.append(joint_name)
+            continue
+
+        config = get_joint_control_config(joint_name)
+        validate_joint_control_config(joint_name, config)
+
+        # Passive/mechanical properties belong on <joint> because they affect
+        # the DOF independently of the particular actuator/controller used.
+        joint_element.set("damping", format_xml_float(config.joint_damping))
+        joint_element.set("frictionloss", format_xml_float(config.joint_frictionloss))
+        joint_element.set("armature", format_xml_float(config.joint_armature))
+
+        # Joint-level torque limiting clamps the total actuator force that reaches
+        # the scalar joint. This is distinct from an individual actuator's own
+        # forcerange, even though this generated model has one actuator per joint.
+        joint_actuatorfrcrange = resolve_joint_actuatorfrcrange(limits, config)
+        validate_range(joint_name, "resolved joint_actuatorfrcrange", joint_actuatorfrcrange, allow_equal=False)
+        joint_element.set("actuatorfrcrange", format_xml_range(joint_actuatorfrcrange))
+        joint_element.set("actuatorfrclimited", "true")
+
+        applied_count += 1
+
+    if missing_joint_names:
+        missing_joint_list = ", ".join(sorted(missing_joint_names))
+        raise RuntimeError(f"Could not find MJCF joint element(s) for movable URDF joint(s): {missing_joint_list}")
+
+    warn_about_unused_joint_control_overrides(set(movable_joint_limits))
+
+    if applied_count > 0:
+        write_xml(tree, robot_mjcf_path)
+
+    print(f"[INFO] Applied passive joint dynamics and joint torque limits to {applied_count} movable joints.")
+
+
 # Add basic position actuators so the converted robot can be moved immediately.
 def add_position_actuators(
     robot_mjcf_path: Path,
     cleaned_urdf_path: Path,
-    actuator_kp: float,
-    fallback_force_limit: float,
 ) -> None:
     tree = ElementTree.parse(robot_mjcf_path)
     mujoco_element = tree.getroot()
@@ -685,23 +915,30 @@ def add_position_actuators(
     actuator_element = ElementTree.SubElement(mujoco_element, "actuator")
 
     for joint_name, limits in joint_limits.items():
+        config = get_joint_control_config(joint_name)
+        validate_joint_control_config(joint_name, config)
+
         position_element = ElementTree.SubElement(actuator_element, "position")
         position_element.set("name", f"{joint_name}_position")
         position_element.set("joint", joint_name)
-        position_element.set("kp", f"{actuator_kp:g}")
 
-        # Critical damping ratio for the generated position servo.
-        # This is exclusive with kv, which this script does not set.
-        position_element.set("dampratio", "1.0")
+        # Controller behavior belongs on <actuator>: kp/dampratio describe the
+        # generated position servo, not passive mechanics of the physical joint.
+        position_element.set("kp", format_xml_float(config.actuator_kp))
+        position_element.set("dampratio", format_xml_float(config.actuator_dampratio))
 
-        lower = limits["lower"]
-        upper = limits["upper"]
-        if lower is not None and upper is not None and lower < upper:
-            position_element.set("ctrlrange", f"{lower:g} {upper:g}")
+        actuator_ctrlrange = resolve_actuator_ctrlrange(joint_name, limits, config)
+        if actuator_ctrlrange is not None:
+            # ctrlrange limits the commanded target of this actuator.
+            position_element.set("ctrlrange", format_xml_range(actuator_ctrlrange))
+            position_element.set("ctrllimited", "true")
 
-        effort = limits["effort"]
-        force_limit = effort if effort is not None and effort > 0.0 else fallback_force_limit
-        position_element.set("forcerange", f"{-force_limit:g} {force_limit:g}")
+        actuator_forcerange = resolve_actuator_forcerange(limits, config)
+        validate_range(joint_name, "resolved actuator_forcerange", actuator_forcerange, allow_equal=True)
+
+        # forcerange limits only this generated actuator's output force/torque.
+        position_element.set("forcerange", format_xml_range(actuator_forcerange))
+        position_element.set("forcelimited", "true")
 
     write_xml(tree, robot_mjcf_path)
 
@@ -1534,18 +1771,6 @@ def parse_args() -> argparse.Namespace:
         help="Name of the output subdirectory and generated MJCF model.",
     )
     parser.add_argument(
-        "--actuator-kp",
-        type=float,
-        default=100.0,
-        help="kp value for generated position actuators.",
-    )
-    parser.add_argument(
-        "--fallback-force-limit",
-        type=float,
-        default=50.0,
-        help="Force limit used when the URDF joint has no effort limit.",
-    )
-    parser.add_argument(
         "--discard-visuals",
         action="store_true",
         help="Ask MuJoCo to discard visual geoms during URDF import.",
@@ -1768,11 +1993,16 @@ def main() -> int:
 
     print("Finished assigning geom visualization groups.")
 
+    apply_joint_dynamics_and_limits(
+        robot_mjcf_path=robot_mjcf_path,
+        cleaned_urdf_path=cleaned_urdf_path,
+    )
+
+    print("Finished applying joint dynamics and joint torque limits.")
+
     add_position_actuators(
         robot_mjcf_path=robot_mjcf_path,
         cleaned_urdf_path=cleaned_urdf_path,
-        actuator_kp=args.actuator_kp,
-        fallback_force_limit=args.fallback_force_limit,
     )
 
     print("Finished adding position actuators.")
