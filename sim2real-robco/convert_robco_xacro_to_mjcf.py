@@ -558,6 +558,40 @@ def simplify_named_collision_mesh_geom(
     write_xml(tree, robot_mjcf_path)
 
     print(f"[INFO] Simplified {geom_name}: type {original_type!r} -> {primitive_type!r}, mesh={mesh_name!r}, fitscale={fitscale:g}.")
+
+
+# Put visual and collision geoms into predictable viewer groups.
+def assign_geom_visualization_groups(
+    robot_mjcf_path: Path,
+    visual_group: int,
+    collision_group: int,
+    collision_rgba: str | None,
+) -> None:
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    changed = False
+
+    for geom_element in mujoco_element.findall(".//geom"):
+        if is_non_colliding_xml_geom(geom_element):
+            if geom_element.attrib.get("group") != str(visual_group):
+                geom_element.set("group", str(visual_group))
+                changed = True
+            continue
+
+        if geom_element.attrib.get("group") != str(collision_group):
+            geom_element.set("group", str(collision_group))
+            changed = True
+
+        if collision_rgba is not None and geom_element.attrib.get("rgba") != collision_rgba:
+            geom_element.set("rgba", collision_rgba)
+            changed = True
+
+    if changed:
+        write_xml(tree, robot_mjcf_path)
+
+    print(f"[INFO] Assigned visual geoms to group {visual_group} and collision geoms to group {collision_group}.")
+
+
 # Make mesh paths relative if MuJoCo saved absolute paths inside the generated MJCF.
 def rewrite_mjcf_mesh_paths(robot_mjcf_path: Path, output_dir: Path) -> None:
     tree = ElementTree.parse(robot_mjcf_path)
@@ -1385,6 +1419,15 @@ def main() -> int:
     )
 
     print("Finished simplifying tool collision geom.")
+
+    assign_geom_visualization_groups(
+        robot_mjcf_path=robot_mjcf_path,
+        visual_group=1,
+        collision_group=3,
+        collision_rgba="1 0 0 0.25",
+    )
+
+    print("Finished assigning geom visualization groups.")
 
     add_position_actuators(
         robot_mjcf_path=robot_mjcf_path,
