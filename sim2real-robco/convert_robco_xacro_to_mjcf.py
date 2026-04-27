@@ -513,7 +513,7 @@ def main() -> int:
         fallback_force_limit=args.fallback_force_limit,
     )
 
-    print("Finished adding position actuators")
+    print("Finished adding position actuators.")
 
     scene_xml_path = write_scene_xml(
         output_dir=output_dir,
