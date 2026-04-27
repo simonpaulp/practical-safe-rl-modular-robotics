@@ -1291,12 +1291,6 @@ def parse_args() -> argparse.Namespace:
         help="Skip mjx.put_model and MJX-Warp allocation checks.",
     )
     parser.add_argument(
-        "--simplify-tool-collision",
-        default=True,
-        action="store_true",
-        help="Replace tool_collision mesh geom with a MuJoCo-fitted primitive.",
-    )
-    parser.add_argument(
         "--tool-collision-primitive",
         choices=["box", "sphere", "capsule", "cylinder", "ellipsoid"],
         default="box",
