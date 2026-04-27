@@ -336,11 +336,6 @@ def add_position_actuators(
         # This is exclusive with kv, which this script does not set.
         position_element.set("dampratio", "1.0")
 
-        # Actuator-level reflected damping and armature.
-        # These are intentionally set on the actuator, not on the MJCF joint.
-        position_element.set("damping", "1.0")
-        position_element.set("armature", "0.01")
-
         lower = limits["lower"]
         upper = limits["upper"]
         if lower is not None and upper is not None and lower < upper:
