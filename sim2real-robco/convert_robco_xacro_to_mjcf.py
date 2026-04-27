@@ -1400,10 +1400,9 @@ def main() -> int:
 
     print("Finished naming collision mesh geoms.")
 
-    if args.simplify_tool_collision:
-        ensure_mjcf_compiler_fitaabb(
-            robot_mjcf_path=robot_mjcf_path,
-        )
+    ensure_mjcf_compiler_fitaabb(
+        robot_mjcf_path=robot_mjcf_path,
+    )
 
     simplify_named_collision_mesh_geom(
         robot_mjcf_path=robot_mjcf_path,
