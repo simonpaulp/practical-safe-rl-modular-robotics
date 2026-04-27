@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import random
 import re
 import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ElementTree
+from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 import mujoco
@@ -16,6 +19,31 @@ from ament_index_python.packages import get_package_share_directory
 from mujoco import mjx
 
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
+
+GEOM_TYPE_NAMES = {
+    int(mujoco.mjtGeom.mjGEOM_PLANE): "plane",
+    int(mujoco.mjtGeom.mjGEOM_HFIELD): "hfield",
+    int(mujoco.mjtGeom.mjGEOM_SPHERE): "sphere",
+    int(mujoco.mjtGeom.mjGEOM_CAPSULE): "capsule",
+    int(mujoco.mjtGeom.mjGEOM_ELLIPSOID): "ellipsoid",
+    int(mujoco.mjtGeom.mjGEOM_CYLINDER): "cylinder",
+    int(mujoco.mjtGeom.mjGEOM_BOX): "box",
+    int(mujoco.mjtGeom.mjGEOM_MESH): "mesh",
+}
+
+
+@dataclass(frozen=True)
+class ContactPair:
+    geom1_name: str
+    body1_name: str
+    geom2_name: str
+    body2_name: str
+
+
+@dataclass(frozen=True)
+class ContactSamplingSummary:
+    max_ncon: int
+    max_nefc: int
 
 
 def get_repo_root_dir() -> Path:
@@ -455,9 +483,83 @@ def compiled_geom_can_collide(model: mujoco.MjModel, geom_id: int) -> bool:
     return contype != 0 or conaffinity != 0
 
 
+# Match MuJoCo's contype/conaffinity compatibility rule.
+def compiled_geoms_are_bitmask_compatible(model: mujoco.MjModel, geom1_id: int, geom2_id: int) -> bool:
+    geom1_contype = int(model.geom_contype[geom1_id])
+    geom1_conaffinity = int(model.geom_conaffinity[geom1_id])
+    geom2_contype = int(model.geom_contype[geom2_id])
+    geom2_conaffinity = int(model.geom_conaffinity[geom2_id])
+
+    first_direction_matches = (geom1_contype & geom2_conaffinity) != 0
+    second_direction_matches = (geom2_contype & geom1_conaffinity) != 0
+    return first_direction_matches or second_direction_matches
+
+
+# Make geom type printouts readable.
+def get_geom_type_name(model: mujoco.MjModel, geom_id: int) -> str:
+    geom_type = int(model.geom_type[geom_id])
+    return GEOM_TYPE_NAMES.get(geom_type, f"unknown({geom_type})")
+
+
+# Check only the compiled scene because that is what MJX will receive.
+def print_compiled_geom_audit(
+    model: mujoco.MjModel,
+    collision_mesh_vertex_warning_threshold: int,
+) -> None:
+    collidable_type_counter: Counter[str] = Counter()
+    collidable_mesh_count = 0
+    unnamed_collidable_geoms: list[str] = []
+    large_collision_meshes: list[str] = []
+
+    for geom_id in range(model.ngeom):
+        if not compiled_geom_can_collide(model, geom_id):
+            continue
+
+        geom_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_GEOM, geom_id)
+        body_id = int(model.geom_bodyid[geom_id])
+        body_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_BODY, body_id)
+        geom_type_name = get_geom_type_name(model, geom_id)
+        collidable_type_counter[geom_type_name] += 1
+
+        if geom_name.startswith("<unnamed:"):
+            unnamed_collidable_geoms.append(f"{geom_name}({body_name})")
+
+        if int(model.geom_type[geom_id]) == int(mujoco.mjtGeom.mjGEOM_MESH):
+            collidable_mesh_count += 1
+            mesh_id = int(model.geom_dataid[geom_id])
+            mesh_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_MESH, mesh_id)
+            vertex_count = int(model.mesh_vertnum[mesh_id])
+            face_count = int(model.mesh_facenum[mesh_id])
+
+            if vertex_count > collision_mesh_vertex_warning_threshold:
+                large_collision_meshes.append(f"{geom_name}({body_name}) uses {mesh_name}: {vertex_count} vertices, {face_count} faces")
+
+    collidable_geom_count = sum(collidable_type_counter.values())
+
+    print("[INFO] Compiled geom audit:")
+    print(f"  total geoms:            {model.ngeom}")
+    print(f"  collidable geoms:       {collidable_geom_count}")
+    print(f"  collidable mesh geoms:  {collidable_mesh_count}")
+    print(f"  unnamed collidable:     {len(unnamed_collidable_geoms)}")
+
+    if collidable_type_counter:
+        print("  collidable geom types:")
+        for geom_type_name, count in sorted(collidable_type_counter.items()):
+            print(f"    {geom_type_name:12} {count}")
+
+    if unnamed_collidable_geoms:
+        print("[WARN] Unnamed collidable geoms found:")
+        for geom_description in unnamed_collidable_geoms:
+            print(f"  {geom_description}")
+
+    if large_collision_meshes:
+        print(f"[WARN] Collision meshes above vertex threshold ({collision_mesh_vertex_warning_threshold} vertices):")
+        for geom_description in large_collision_meshes:
+            print(f"  {geom_description}")
+
+
 # Print mesh sizes from the compiled model rather than guessing from XML.
-def print_used_mesh_vertex_counts(mjcf_path: Path) -> None:
-    model = mujoco.MjModel.from_xml_path(str(mjcf_path))
+def print_used_mesh_vertex_counts(model: mujoco.MjModel) -> None:
     used_meshes: dict[int, dict[str, object]] = {}
 
     for geom_id in range(model.ngeom):
@@ -506,6 +608,320 @@ def print_used_mesh_vertex_counts(mjcf_path: Path) -> None:
             print(f"  visual:    {', '.join(visual_refs)}")
 
 
+# Estimate broad collision-pair defaults from bitmasks only.
+def print_collision_pair_audit(
+    model: mujoco.MjModel,
+    max_pair_examples_to_print: int,
+) -> None:
+    collidable_geom_ids = [geom_id for geom_id in range(model.ngeom) if compiled_geom_can_collide(model, geom_id)]
+    possible_pair_count = 0
+    possible_mesh_involved_pair_count = 0
+    possible_mesh_mesh_pair_count = 0
+    mesh_mesh_pair_examples: list[str] = []
+
+    for first_index, geom1_id in enumerate(collidable_geom_ids):
+        for geom2_id in collidable_geom_ids[first_index + 1 :]:
+            if not compiled_geoms_are_bitmask_compatible(model, geom1_id, geom2_id):
+                continue
+
+            possible_pair_count += 1
+            geom1_is_mesh = int(model.geom_type[geom1_id]) == int(mujoco.mjtGeom.mjGEOM_MESH)
+            geom2_is_mesh = int(model.geom_type[geom2_id]) == int(mujoco.mjtGeom.mjGEOM_MESH)
+
+            if geom1_is_mesh or geom2_is_mesh:
+                possible_mesh_involved_pair_count += 1
+
+            if geom1_is_mesh and geom2_is_mesh:
+                possible_mesh_mesh_pair_count += 1
+
+                if len(mesh_mesh_pair_examples) < max_pair_examples_to_print:
+                    geom1_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_GEOM, geom1_id)
+                    geom2_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_GEOM, geom2_id)
+                    body1_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.geom_bodyid[geom1_id]))
+                    body2_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.geom_bodyid[geom2_id]))
+                    mesh_mesh_pair_examples.append(f"{geom1_name}({body1_name}) <-> {geom2_name}({body2_name})")
+
+    print("[INFO] Collision-pair audit from contype/conaffinity only:")
+    print("  This is an upper-bound-style check. Actual MuJoCo contact generation applies more filters.")
+    print(f"  collidable geoms:                    {len(collidable_geom_ids)}")
+    print(f"  bitmask-compatible pairs:            {possible_pair_count}")
+    print(f"  pairs involving at least one mesh:   {possible_mesh_involved_pair_count}")
+    print(f"  mesh-mesh compatible pairs:          {possible_mesh_mesh_pair_count}")
+
+    if possible_mesh_mesh_pair_count > 0:
+        print("[WARN] Mesh-mesh collision pairs are possible from the current bitmask defaults.")
+        for pair_description in mesh_mesh_pair_examples:
+            print(f"  {pair_description}")
+
+
+# Use scalar limited joints for reproducible random-pose contact checks.
+def get_scalar_limited_joint_ids(model: mujoco.MjModel) -> list[int]:
+    joint_ids: list[int] = []
+
+    for joint_id in range(model.njnt):
+        joint_type = int(model.jnt_type[joint_id])
+        if joint_type not in {
+            int(mujoco.mjtJoint.mjJNT_HINGE),
+            int(mujoco.mjtJoint.mjJNT_SLIDE),
+        }:
+            continue
+
+        lower = float(model.jnt_range[joint_id, 0])
+        upper = float(model.jnt_range[joint_id, 1])
+        if lower < upper:
+            joint_ids.append(joint_id)
+
+    return joint_ids
+
+
+# Reset all dynamic state before each diagnostic pose.
+def reset_data_state(model: mujoco.MjModel, data: mujoco.MjData) -> None:
+    data.qpos[:] = model.qpos0
+    data.qvel[:] = 0.0
+
+    if model.nu > 0:
+        data.ctrl[:] = 0.0
+
+    mujoco.mj_forward(model, data)
+
+
+# Randomize only scalar limited joints and keep a small margin away from limits.
+def randomize_joint_positions(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    joint_ids: list[int],
+    random_generator: random.Random,
+) -> None:
+    data.qpos[:] = model.qpos0
+    data.qvel[:] = 0.0
+
+    if model.nu > 0:
+        data.ctrl[:] = 0.0
+
+    for joint_id in joint_ids:
+        qpos_address = int(model.jnt_qposadr[joint_id])
+        lower = float(model.jnt_range[joint_id, 0])
+        upper = float(model.jnt_range[joint_id, 1])
+        safety_margin = 0.05 * (upper - lower)
+        sampled_lower = lower + safety_margin
+        sampled_upper = upper - safety_margin
+
+        if sampled_lower >= sampled_upper:
+            sampled_lower = lower
+            sampled_upper = upper
+
+        data.qpos[qpos_address] = random_generator.uniform(sampled_lower, sampled_upper)
+
+    mujoco.mj_forward(model, data)
+
+
+# Make worst-case sampled poses reproducible from the printed output.
+def format_joint_positions(
+    model: mujoco.MjModel,
+    qpos,
+    joint_ids: list[int],
+) -> str:
+    if not joint_ids:
+        return "<no scalar limited joints>"
+
+    joint_positions: list[str] = []
+    for joint_id in joint_ids:
+        joint_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_JOINT, joint_id)
+        qpos_address = int(model.jnt_qposadr[joint_id])
+        joint_positions.append(f"{joint_name}={float(qpos[qpos_address]):.6g}")
+
+    return ", ".join(joint_positions)
+
+
+# Canonicalize contact pair ordering so the counter is stable.
+def get_contact_pair(model: mujoco.MjModel, contact) -> ContactPair:
+    geom1_id = int(contact.geom1)
+    geom2_id = int(contact.geom2)
+
+    geom1_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_GEOM, geom1_id)
+    geom2_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_GEOM, geom2_id)
+    body1_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.geom_bodyid[geom1_id]))
+    body2_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.geom_bodyid[geom2_id]))
+
+    first_pair = (geom1_name, body1_name)
+    second_pair = (geom2_name, body2_name)
+
+    if second_pair < first_pair:
+        return ContactPair(
+            geom1_name=geom2_name,
+            body1_name=body2_name,
+            geom2_name=geom1_name,
+            body2_name=body1_name,
+        )
+
+    return ContactPair(
+        geom1_name=geom1_name,
+        body1_name=body1_name,
+        geom2_name=geom2_name,
+        body2_name=body2_name,
+    )
+
+
+# Print contact pairs without flooding the terminal.
+def print_contact_pair_counter(
+    pair_counter: Counter[ContactPair],
+    max_pairs_to_print: int,
+) -> None:
+    if not pair_counter:
+        print("  no contacts")
+        return
+
+    for pair, count in pair_counter.most_common(max_pairs_to_print):
+        print(f"  {count:5d}x | {pair.geom1_name}({pair.body1_name}) <-> {pair.geom2_name}({pair.body2_name})")
+
+    hidden_count = len(pair_counter) - max_pairs_to_print
+    if hidden_count > 0:
+        print(f"  ... {hidden_count} more unique contact pairs not printed")
+
+
+# Check contacts at a specific qpos.
+def print_contacts_at_current_state(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    title: str,
+    max_pairs_to_print: int,
+) -> None:
+    pair_counter: Counter[ContactPair] = Counter()
+    minimum_contact_distance: float | None = None
+
+    for contact_index in range(data.ncon):
+        contact = data.contact[contact_index]
+        pair_counter[get_contact_pair(model, contact)] += 1
+        contact_distance = float(contact.dist)
+
+        if minimum_contact_distance is None or contact_distance < minimum_contact_distance:
+            minimum_contact_distance = contact_distance
+
+    print(f"[INFO] Contacts at {title}:")
+    print(f"  ncon: {data.ncon}")
+    print(f"  nefc: {data.nefc}")
+
+    if minimum_contact_distance is not None:
+        print(f"  minimum contact distance: {minimum_contact_distance:.8g}")
+
+    print_contact_pair_counter(pair_counter, max_pairs_to_print)
+
+
+# Random-pose sampling catches accidental constant self-collisions.
+def sample_contacts(
+    model: mujoco.MjModel,
+    random_sample_count: int,
+    random_seed: int,
+    max_pairs_to_print: int,
+) -> ContactSamplingSummary:
+    data = mujoco.MjData(model)
+    random_generator = random.Random(random_seed)
+    joint_ids = get_scalar_limited_joint_ids(model)
+
+    reset_data_state(model, data)
+    print_contacts_at_current_state(
+        model=model,
+        data=data,
+        title="neutral qpos0",
+        max_pairs_to_print=max_pairs_to_print,
+    )
+
+    max_ncon = int(data.ncon)
+    max_nefc = int(data.nefc)
+    worst_ncon_sample_index = -1
+    worst_nefc_sample_index = -1
+    worst_ncon_qpos = data.qpos.copy()
+    worst_nefc_qpos = data.qpos.copy()
+    aggregate_pair_counter: Counter[ContactPair] = Counter()
+
+    if random_sample_count <= 0:
+        return ContactSamplingSummary(max_ncon=max_ncon, max_nefc=max_nefc)
+
+    if not joint_ids:
+        print("[WARN] No scalar limited joints found for random contact sampling.")
+
+    for sample_index in range(random_sample_count):
+        randomize_joint_positions(
+            model=model,
+            data=data,
+            joint_ids=joint_ids,
+            random_generator=random_generator,
+        )
+
+        current_ncon = int(data.ncon)
+        current_nefc = int(data.nefc)
+
+        if current_ncon > max_ncon:
+            max_ncon = current_ncon
+            worst_ncon_sample_index = sample_index
+            worst_ncon_qpos = data.qpos.copy()
+
+        if current_nefc > max_nefc:
+            max_nefc = current_nefc
+            worst_nefc_sample_index = sample_index
+            worst_nefc_qpos = data.qpos.copy()
+
+        for contact_index in range(data.ncon):
+            aggregate_pair_counter[get_contact_pair(model, data.contact[contact_index])] += 1
+
+    print("[INFO] Random-pose contact sampling:")
+    print(f"  samples:                 {random_sample_count}")
+    print(f"  seed:                    {random_seed}")
+    print(f"  worst ncon:              {max_ncon}")
+    print(f"  worst ncon sample index: {worst_ncon_sample_index}")
+    print(f"  worst nefc:              {max_nefc}")
+    print(f"  worst nefc sample index: {worst_nefc_sample_index}")
+    print(f"  worst ncon qpos:         {format_joint_positions(model, worst_ncon_qpos, joint_ids)}")
+    print(f"  worst nefc qpos:         {format_joint_positions(model, worst_nefc_qpos, joint_ids)}")
+    print("  most common sampled contact pairs:")
+    print_contact_pair_counter(aggregate_pair_counter, max_pairs_to_print)
+
+    return ContactSamplingSummary(max_ncon=max_ncon, max_nefc=max_nefc)
+
+
+# Compare CPU-side sampled contact/constraint counts to the single-world allocation values.
+def print_mjx_allocation_observation_check(
+    contact_sampling_summary: ContactSamplingSummary,
+    mjx_warp_naconmax: int,
+    mjx_warp_njmax: int,
+) -> None:
+    print("[INFO] MJX-Warp allocation observation check:")
+    print(f"  observed max ncon: {contact_sampling_summary.max_ncon}")
+    print(f"  observed max nefc: {contact_sampling_summary.max_nefc}")
+    print(f"  requested naconmax: {mjx_warp_naconmax}")
+    print(f"  requested njmax:    {mjx_warp_njmax}")
+    print("  naconmax is over all worlds; scale it manually if you later vmap many environments.")
+
+    if contact_sampling_summary.max_ncon > mjx_warp_naconmax:
+        print("[WARN] Observed CPU MuJoCo ncon exceeds requested MJX-Warp naconmax.")
+
+    if contact_sampling_summary.max_nefc > mjx_warp_njmax:
+        print("[WARN] Observed CPU MuJoCo nefc exceeds requested MJX-Warp njmax.")
+
+
+# Fail early if the generated scene cannot even be copied to MJX.
+def check_mjx(
+    model: mujoco.MjModel,
+    mjx_warp_naconmax: int,
+    mjx_warp_njmax: int,
+) -> None:
+    mjx.put_model(model, impl="jax")
+    print("[INFO] MJX JAX put_model check passed.")
+
+    try:
+        mjx.put_model(model, impl="warp")
+        mjx.make_data(
+            model,
+            impl="warp",
+            naconmax=mjx_warp_naconmax,
+            njmax=mjx_warp_njmax,
+        )
+        print("[INFO] MJX Warp put_model check passed.")
+        print("[INFO] MJX Warp make_data allocation check passed.")
+    except Exception as exception:
+        print(f"[WARN] MJX Warp allocation check failed: {exception}")
+
+
 # Write the smallest useful scene wrapper around the converted robot.
 def write_scene_xml(output_dir: Path, model_name: str) -> Path:
     scene_xml_path = output_dir / "scene.xml"
@@ -532,24 +948,8 @@ def write_scene_xml(output_dir: Path, model_name: str) -> Path:
     return scene_xml_path
 
 
-# Fail early if the generated scene cannot even be copied to MJX.
-def check_mjx(scene_xml_path: Path) -> None:
-    model = mujoco.MjModel.from_xml_path(str(scene_xml_path))
-
-    mjx.put_model(model, impl="jax")
-    print("[INFO] MJX JAX check passed.")
-
-    try:
-        mjx.put_model(model, impl="warp")
-        print("[INFO] MJX Warp check passed.")
-    except Exception as exception:
-        print(f"[WARN] MJX Warp check failed: {exception}")
-
-
 # Keep the CLI explicit because this script will be reused for different modular robots.
 def parse_args() -> argparse.Namespace:
-    repo_root_dir = get_repo_root_dir()
-
     parser = argparse.ArgumentParser(description="Convert a RobCo xacro file into a self-contained MuJoCo MJCF directory.")
     parser.add_argument(
         "--xacro-file",
@@ -585,18 +985,79 @@ def parse_args() -> argparse.Namespace:
         help="Allow MuJoCo to fuse static bodies during URDF import.",
     )
     parser.add_argument(
+        "--collision-mesh-vertex-warning-threshold",
+        type=int,
+        default=500,
+        help="Warn when a collidable mesh has more vertices than this.",
+    )
+    parser.add_argument(
+        "--contact-random-samples",
+        type=int,
+        default=20000,
+        help="Number of random joint configurations used for contact sampling.",
+    )
+    parser.add_argument(
+        "--contact-random-seed",
+        type=int,
+        default=0,
+        help="Seed used for random contact sampling.",
+    )
+    parser.add_argument(
+        "--max-contact-pairs-to-print",
+        type=int,
+        default=40,
+        help="Maximum number of contact/collision pair examples to print per report.",
+    )
+    parser.add_argument(
+        "--mjx-warp-naconmax",
+        type=int,
+        default=512,
+        help="naconmax passed to mjx.make_data(..., impl='warp').",
+    )
+    parser.add_argument(
+        "--mjx-warp-njmax",
+        type=int,
+        default=512,
+        help="njmax passed to mjx.make_data(..., impl='warp').",
+    )
+    parser.add_argument(
+        "--skip-contact-sampling",
+        action="store_true",
+        help="Skip neutral/random-pose CPU MuJoCo contact sampling.",
+    )
+    parser.add_argument(
         "--skip-mjx-check",
         action="store_true",
-        help="Skip mjx.put_model checks.",
+        help="Skip mjx.put_model and MJX-Warp allocation checks.",
     )
     return parser.parse_args()
 
 
-def main() -> int:
-    args = parse_args()
-
+# Keep argument validation explicit so bad check settings fail before conversion.
+def validate_args(args: argparse.Namespace) -> None:
     if args.xacro_file is None or args.xacro_file == "":
         raise SystemExit("xacro file path is empty.")
+
+    if args.collision_mesh_vertex_warning_threshold < 0:
+        raise ValueError("--collision-mesh-vertex-warning-threshold must be non-negative.")
+
+    if args.contact_random_samples < 0:
+        raise ValueError("--contact-random-samples must be non-negative.")
+
+    if args.max_contact_pairs_to_print < 1:
+        raise ValueError("--max-contact-pairs-to-print must be at least 1.")
+
+    if args.mjx_warp_naconmax < 1:
+        raise ValueError("--mjx-warp-naconmax must be at least 1.")
+
+    if args.mjx_warp_njmax < 1:
+        raise ValueError("--mjx-warp-njmax must be at least 1.")
+
+
+def main() -> int:
+    args = parse_args()
+    validate_args(args)
+
     xacro_file_path = args.xacro_file.expanduser().resolve()
     if not xacro_file_path.is_file():
         raise FileNotFoundError(f"xacro file does not exist: {xacro_file_path}")
@@ -662,12 +1123,43 @@ def main() -> int:
 
     print("Finished writing scene xml.")
 
+    compiled_scene_model = mujoco.MjModel.from_xml_path(str(scene_xml_path))
+
     print_used_mesh_vertex_counts(
-        mjcf_path=scene_xml_path,
+        model=compiled_scene_model,
     )
 
+    print_compiled_geom_audit(
+        model=compiled_scene_model,
+        collision_mesh_vertex_warning_threshold=args.collision_mesh_vertex_warning_threshold,
+    )
+
+    print_collision_pair_audit(
+        model=compiled_scene_model,
+        max_pair_examples_to_print=args.max_contact_pairs_to_print,
+    )
+
+    contact_sampling_summary = None
+    if not args.skip_contact_sampling:
+        contact_sampling_summary = sample_contacts(
+            model=compiled_scene_model,
+            random_sample_count=args.contact_random_samples,
+            random_seed=args.contact_random_seed,
+            max_pairs_to_print=args.max_contact_pairs_to_print,
+        )
+
+        print_mjx_allocation_observation_check(
+            contact_sampling_summary=contact_sampling_summary,
+            mjx_warp_naconmax=args.mjx_warp_naconmax,
+            mjx_warp_njmax=args.mjx_warp_njmax,
+        )
+
     if not args.skip_mjx_check:
-        check_mjx(scene_xml_path)
+        check_mjx(
+            model=compiled_scene_model,
+            mjx_warp_naconmax=args.mjx_warp_naconmax,
+            mjx_warp_njmax=args.mjx_warp_njmax,
+        )
 
     print("[INFO] Generated files:")
     print(f"  output dir:   {output_dir}")
