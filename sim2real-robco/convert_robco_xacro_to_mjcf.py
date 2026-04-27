@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import random
 import re
 import shutil
@@ -19,6 +20,7 @@ from ament_index_python.packages import get_package_share_directory
 from mujoco import mjx
 
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
+DEFAULT_CONTACT_EXCLUDES = [("joint0", "joint0_distal")]
 
 GEOM_TYPE_NAMES = {
     int(mujoco.mjtGeom.mjGEOM_PLANE): "plane",
@@ -44,6 +46,8 @@ class ContactPair:
 class ContactSamplingSummary:
     max_ncon: int
     max_nefc: int
+    max_floor_or_world_ncon: int
+    max_robot_only_ncon: int
 
 
 def get_repo_root_dir() -> Path:
@@ -355,10 +359,7 @@ def name_collision_mesh_geoms(robot_mjcf_path: Path) -> None:
 
             safe_body_name = sanitize_name(body_name)
 
-            if len(collision_mesh_geom_elements) == 1:
-                candidate_name = f"{safe_body_name}_collision"
-            else:
-                candidate_name = f"{safe_body_name}_collision_{index}"
+            candidate_name = f"{safe_body_name}_collision" if len(collision_mesh_geom_elements) == 1 else f"{safe_body_name}_collision_{index}"
 
             geom_name = make_unique_name(candidate_name, existing_geom_names)
             geom_element.set("name", geom_name)
@@ -369,6 +370,67 @@ def name_collision_mesh_geoms(robot_mjcf_path: Path) -> None:
         write_xml(tree, robot_mjcf_path)
 
     print(f"[INFO] Named {renamed_count} collision mesh geoms.")
+
+
+# Insert <contact> before actuator/sensor/keyframe sections when possible.
+def get_or_create_contact_element(mujoco_element: ElementTree.Element) -> ElementTree.Element:
+    existing_contact_element = mujoco_element.find("contact")
+    if existing_contact_element is not None:
+        return existing_contact_element
+
+    contact_element = ElementTree.Element("contact")
+    insert_index = len(mujoco_element)
+
+    for index, child_element in enumerate(list(mujoco_element)):
+        if child_element.tag in {"actuator", "sensor", "keyframe"}:
+            insert_index = index
+            break
+
+    mujoco_element.insert(insert_index, contact_element)
+    return contact_element
+
+
+# Add explicit body-pair exclusions for known internal assembly contacts.
+def add_contact_excludes(
+    robot_mjcf_path: Path,
+    contact_excludes: list[tuple[str, str]],
+) -> None:
+    if not contact_excludes:
+        print("[INFO] No contact excludes requested.")
+        return
+
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    contact_element = get_or_create_contact_element(mujoco_element)
+
+    existing_excludes = set()
+    for exclude_element in contact_element.findall("exclude"):
+        body1 = exclude_element.attrib.get("body1")
+        body2 = exclude_element.attrib.get("body2")
+        if body1 is None or body2 is None:
+            continue
+        existing_excludes.add(tuple(sorted((body1, body2))))
+
+    added_count = 0
+
+    for body1, body2 in contact_excludes:
+        if body1 == body2:
+            raise ValueError(f"Invalid contact exclude with identical bodies: {body1}")
+
+        exclude_key = tuple(sorted((body1, body2)))
+        if exclude_key in existing_excludes:
+            continue
+
+        exclude_element = ElementTree.SubElement(contact_element, "exclude")
+        exclude_element.set("body1", body1)
+        exclude_element.set("body2", body2)
+        existing_excludes.add(exclude_key)
+        added_count += 1
+
+    if added_count > 0:
+        write_xml(tree, robot_mjcf_path)
+
+    print(f"[INFO] Added {added_count} contact excludes.")
 
 
 # Extract movable URDF joints so we can add a minimal controllable actuator block.
@@ -763,21 +825,50 @@ def get_contact_pair(model: mujoco.MjModel, contact) -> ContactPair:
     )
 
 
+# Treat world/floor contacts separately so they do not hide robot self-collisions.
+def contact_pair_involves_floor_or_world(pair: ContactPair) -> bool:
+    if pair.geom1_name == "floor" or pair.geom2_name == "floor":
+        return True
+
+    return pair.body1_name == "world" or pair.body2_name == "world"
+
+
 # Print contact pairs without flooding the terminal.
 def print_contact_pair_counter(
+    title: str,
     pair_counter: Counter[ContactPair],
     max_pairs_to_print: int,
 ) -> None:
+    print(f"  {title}:")
+
     if not pair_counter:
-        print("  no contacts")
+        print("    no contacts")
         return
 
     for pair, count in pair_counter.most_common(max_pairs_to_print):
-        print(f"  {count:5d}x | {pair.geom1_name}({pair.body1_name}) <-> {pair.geom2_name}({pair.body2_name})")
+        print(f"    {count:5d}x | {pair.geom1_name}({pair.body1_name}) <-> {pair.geom2_name}({pair.body2_name})")
 
     hidden_count = len(pair_counter) - max_pairs_to_print
     if hidden_count > 0:
-        print(f"  ... {hidden_count} more unique contact pairs not printed")
+        print(f"    ... {hidden_count} more unique contact pairs not printed")
+
+
+# Split contacts into all, floor/world, and robot-only counters.
+def get_contact_pair_counters(model: mujoco.MjModel, data: mujoco.MjData) -> tuple[Counter[ContactPair], Counter[ContactPair], Counter[ContactPair]]:
+    all_pair_counter: Counter[ContactPair] = Counter()
+    floor_or_world_pair_counter: Counter[ContactPair] = Counter()
+    robot_only_pair_counter: Counter[ContactPair] = Counter()
+
+    for contact_index in range(data.ncon):
+        pair = get_contact_pair(model, data.contact[contact_index])
+        all_pair_counter[pair] += 1
+
+        if contact_pair_involves_floor_or_world(pair):
+            floor_or_world_pair_counter[pair] += 1
+        else:
+            robot_only_pair_counter[pair] += 1
+
+    return all_pair_counter, floor_or_world_pair_counter, robot_only_pair_counter
 
 
 # Check contacts at a specific qpos.
@@ -787,25 +878,26 @@ def print_contacts_at_current_state(
     title: str,
     max_pairs_to_print: int,
 ) -> None:
-    pair_counter: Counter[ContactPair] = Counter()
+    all_pair_counter, floor_or_world_pair_counter, robot_only_pair_counter = get_contact_pair_counters(model, data)
     minimum_contact_distance: float | None = None
 
     for contact_index in range(data.ncon):
-        contact = data.contact[contact_index]
-        pair_counter[get_contact_pair(model, contact)] += 1
-        contact_distance = float(contact.dist)
-
+        contact_distance = float(data.contact[contact_index].dist)
         if minimum_contact_distance is None or contact_distance < minimum_contact_distance:
             minimum_contact_distance = contact_distance
 
     print(f"[INFO] Contacts at {title}:")
     print(f"  ncon: {data.ncon}")
     print(f"  nefc: {data.nefc}")
+    print(f"  floor/world ncon: {sum(floor_or_world_pair_counter.values())}")
+    print(f"  robot-only ncon:  {sum(robot_only_pair_counter.values())}")
 
     if minimum_contact_distance is not None:
         print(f"  minimum contact distance: {minimum_contact_distance:.8g}")
 
-    print_contact_pair_counter(pair_counter, max_pairs_to_print)
+    print_contact_pair_counter("all contacts", all_pair_counter, max_pairs_to_print)
+    print_contact_pair_counter("floor/world contacts", floor_or_world_pair_counter, max_pairs_to_print)
+    print_contact_pair_counter("robot-only contacts", robot_only_pair_counter, max_pairs_to_print)
 
 
 # Random-pose sampling catches accidental constant self-collisions.
@@ -827,16 +919,34 @@ def sample_contacts(
         max_pairs_to_print=max_pairs_to_print,
     )
 
+    neutral_all_counter, neutral_floor_counter, neutral_robot_counter = get_contact_pair_counters(model, data)
+
     max_ncon = int(data.ncon)
     max_nefc = int(data.nefc)
+    max_floor_or_world_ncon = sum(neutral_floor_counter.values())
+    max_robot_only_ncon = sum(neutral_robot_counter.values())
+
     worst_ncon_sample_index = -1
     worst_nefc_sample_index = -1
+    worst_floor_or_world_sample_index = -1
+    worst_robot_only_sample_index = -1
+
     worst_ncon_qpos = data.qpos.copy()
     worst_nefc_qpos = data.qpos.copy()
-    aggregate_pair_counter: Counter[ContactPair] = Counter()
+    worst_floor_or_world_qpos = data.qpos.copy()
+    worst_robot_only_qpos = data.qpos.copy()
+
+    aggregate_all_pair_counter: Counter[ContactPair] = Counter(neutral_all_counter)
+    aggregate_floor_or_world_pair_counter: Counter[ContactPair] = Counter(neutral_floor_counter)
+    aggregate_robot_only_pair_counter: Counter[ContactPair] = Counter(neutral_robot_counter)
 
     if random_sample_count <= 0:
-        return ContactSamplingSummary(max_ncon=max_ncon, max_nefc=max_nefc)
+        return ContactSamplingSummary(
+            max_ncon=max_ncon,
+            max_nefc=max_nefc,
+            max_floor_or_world_ncon=max_floor_or_world_ncon,
+            max_robot_only_ncon=max_robot_only_ncon,
+        )
 
     if not joint_ids:
         print("[WARN] No scalar limited joints found for random contact sampling.")
@@ -849,8 +959,12 @@ def sample_contacts(
             random_generator=random_generator,
         )
 
+        all_pair_counter, floor_or_world_pair_counter, robot_only_pair_counter = get_contact_pair_counters(model, data)
+
         current_ncon = int(data.ncon)
         current_nefc = int(data.nefc)
+        current_floor_or_world_ncon = sum(floor_or_world_pair_counter.values())
+        current_robot_only_ncon = sum(robot_only_pair_counter.values())
 
         if current_ncon > max_ncon:
             max_ncon = current_ncon
@@ -862,42 +976,78 @@ def sample_contacts(
             worst_nefc_sample_index = sample_index
             worst_nefc_qpos = data.qpos.copy()
 
-        for contact_index in range(data.ncon):
-            aggregate_pair_counter[get_contact_pair(model, data.contact[contact_index])] += 1
+        if current_floor_or_world_ncon > max_floor_or_world_ncon:
+            max_floor_or_world_ncon = current_floor_or_world_ncon
+            worst_floor_or_world_sample_index = sample_index
+            worst_floor_or_world_qpos = data.qpos.copy()
+
+        if current_robot_only_ncon > max_robot_only_ncon:
+            max_robot_only_ncon = current_robot_only_ncon
+            worst_robot_only_sample_index = sample_index
+            worst_robot_only_qpos = data.qpos.copy()
+
+        aggregate_all_pair_counter.update(all_pair_counter)
+        aggregate_floor_or_world_pair_counter.update(floor_or_world_pair_counter)
+        aggregate_robot_only_pair_counter.update(robot_only_pair_counter)
 
     print("[INFO] Random-pose contact sampling:")
-    print(f"  samples:                 {random_sample_count}")
-    print(f"  seed:                    {random_seed}")
-    print(f"  worst ncon:              {max_ncon}")
-    print(f"  worst ncon sample index: {worst_ncon_sample_index}")
-    print(f"  worst nefc:              {max_nefc}")
-    print(f"  worst nefc sample index: {worst_nefc_sample_index}")
-    print(f"  worst ncon qpos:         {format_joint_positions(model, worst_ncon_qpos, joint_ids)}")
-    print(f"  worst nefc qpos:         {format_joint_positions(model, worst_nefc_qpos, joint_ids)}")
-    print("  most common sampled contact pairs:")
-    print_contact_pair_counter(aggregate_pair_counter, max_pairs_to_print)
+    print(f"  samples:                         {random_sample_count}")
+    print(f"  seed:                            {random_seed}")
+    print(f"  worst ncon:                      {max_ncon}")
+    print(f"  worst ncon sample index:         {worst_ncon_sample_index}")
+    print(f"  worst nefc:                      {max_nefc}")
+    print(f"  worst nefc sample index:         {worst_nefc_sample_index}")
+    print(f"  worst floor/world ncon:          {max_floor_or_world_ncon}")
+    print(f"  worst floor/world sample index:  {worst_floor_or_world_sample_index}")
+    print(f"  worst robot-only ncon:           {max_robot_only_ncon}")
+    print(f"  worst robot-only sample index:   {worst_robot_only_sample_index}")
+    print(f"  worst ncon qpos:                 {format_joint_positions(model, worst_ncon_qpos, joint_ids)}")
+    print(f"  worst nefc qpos:                 {format_joint_positions(model, worst_nefc_qpos, joint_ids)}")
+    print(f"  worst floor/world qpos:          {format_joint_positions(model, worst_floor_or_world_qpos, joint_ids)}")
+    print(f"  worst robot-only qpos:           {format_joint_positions(model, worst_robot_only_qpos, joint_ids)}")
+    print_contact_pair_counter("most common sampled all contacts", aggregate_all_pair_counter, max_pairs_to_print)
+    print_contact_pair_counter("most common sampled floor/world contacts", aggregate_floor_or_world_pair_counter, max_pairs_to_print)
+    print_contact_pair_counter("most common sampled robot-only contacts", aggregate_robot_only_pair_counter, max_pairs_to_print)
 
-    return ContactSamplingSummary(max_ncon=max_ncon, max_nefc=max_nefc)
+    return ContactSamplingSummary(
+        max_ncon=max_ncon,
+        max_nefc=max_nefc,
+        max_floor_or_world_ncon=max_floor_or_world_ncon,
+        max_robot_only_ncon=max_robot_only_ncon,
+    )
 
 
-# Compare CPU-side sampled contact/constraint counts to the single-world allocation values.
+# Compare CPU-side sampled contact/constraint counts to the selected allocation values.
 def print_mjx_allocation_observation_check(
     contact_sampling_summary: ContactSamplingSummary,
     mjx_warp_naconmax: int,
     mjx_warp_njmax: int,
+    planned_mjx_world_count: int,
+    allocation_headroom: float,
 ) -> None:
+    recommended_naconmax = math.ceil(contact_sampling_summary.max_ncon * planned_mjx_world_count * allocation_headroom)
+    recommended_njmax_per_world = math.ceil(contact_sampling_summary.max_nefc * allocation_headroom)
+    conservative_global_njmax = math.ceil(contact_sampling_summary.max_nefc * planned_mjx_world_count * allocation_headroom)
+
     print("[INFO] MJX-Warp allocation observation check:")
-    print(f"  observed max ncon: {contact_sampling_summary.max_ncon}")
-    print(f"  observed max nefc: {contact_sampling_summary.max_nefc}")
-    print(f"  requested naconmax: {mjx_warp_naconmax}")
-    print(f"  requested njmax:    {mjx_warp_njmax}")
-    print("  naconmax is over all worlds; scale it manually if you later vmap many environments.")
+    print(f"  observed max ncon:              {contact_sampling_summary.max_ncon}")
+    print(f"  observed max nefc:              {contact_sampling_summary.max_nefc}")
+    print(f"  observed max floor/world ncon:  {contact_sampling_summary.max_floor_or_world_ncon}")
+    print(f"  observed max robot-only ncon:   {contact_sampling_summary.max_robot_only_ncon}")
+    print(f"  planned MJX world count:        {planned_mjx_world_count}")
+    print(f"  allocation headroom:            {allocation_headroom:g}")
+    print(f"  requested naconmax:             {mjx_warp_naconmax}")
+    print(f"  requested njmax:                {mjx_warp_njmax}")
+    print(f"  suggested naconmax:             {recommended_naconmax}")
+    print(f"  suggested njmax per-world:      {recommended_njmax_per_world}")
+    print(f"  conservative global njmax:      {conservative_global_njmax}")
+    print("  Treat suggested values as diagnostics, not final training values.")
 
-    if contact_sampling_summary.max_ncon > mjx_warp_naconmax:
-        print("[WARN] Observed CPU MuJoCo ncon exceeds requested MJX-Warp naconmax.")
+    if recommended_naconmax > mjx_warp_naconmax:
+        print("[WARN] Requested naconmax is below the sampled-count recommendation for the planned world count.")
 
-    if contact_sampling_summary.max_nefc > mjx_warp_njmax:
-        print("[WARN] Observed CPU MuJoCo nefc exceeds requested MJX-Warp njmax.")
+    if recommended_njmax_per_world > mjx_warp_njmax:
+        print("[WARN] Requested njmax is below the sampled per-world nefc recommendation.")
 
 
 # Fail early if the generated scene cannot even be copied to MJX.
@@ -986,6 +1136,19 @@ def parse_args() -> argparse.Namespace:
         help="Allow MuJoCo to fuse static bodies during URDF import.",
     )
     parser.add_argument(
+        "--skip-default-contact-excludes",
+        action="store_true",
+        help="Do not add the script's default internal contact excludes.",
+    )
+    parser.add_argument(
+        "--contact-exclude",
+        nargs=2,
+        action="append",
+        metavar=("BODY1", "BODY2"),
+        default=[],
+        help="Add a MuJoCo <contact><exclude body1='BODY1' body2='BODY2'/> entry. Can be repeated.",
+    )
+    parser.add_argument(
         "--collision-mesh-vertex-warning-threshold",
         type=int,
         default=500,
@@ -1008,6 +1171,18 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=40,
         help="Maximum number of contact/collision pair examples to print per report.",
+    )
+    parser.add_argument(
+        "--planned-mjx-world-count",
+        type=int,
+        default=4096,
+        help="Planned number of parallel MJX-Warp worlds used for allocation recommendations.",
+    )
+    parser.add_argument(
+        "--allocation-headroom",
+        type=float,
+        default=1.5,
+        help="Safety factor used when printing suggested naconmax/njmax values.",
     )
     parser.add_argument(
         "--mjx-warp-naconmax",
@@ -1036,7 +1211,7 @@ def parse_args() -> argparse.Namespace:
 
 # Keep argument validation explicit so bad check settings fail before conversion.
 def validate_args(args: argparse.Namespace) -> None:
-    if args.xacro_file is None or args.xacro_file == "":
+    if args.xacro_file is None:
         raise SystemExit("xacro file path is empty.")
 
     if args.collision_mesh_vertex_warning_threshold < 0:
@@ -1048,11 +1223,30 @@ def validate_args(args: argparse.Namespace) -> None:
     if args.max_contact_pairs_to_print < 1:
         raise ValueError("--max-contact-pairs-to-print must be at least 1.")
 
+    if args.planned_mjx_world_count < 1:
+        raise ValueError("--planned-mjx-world-count must be at least 1.")
+
+    if args.allocation_headroom < 1.0:
+        raise ValueError("--allocation-headroom must be at least 1.0.")
+
     if args.mjx_warp_naconmax < 1:
         raise ValueError("--mjx-warp-naconmax must be at least 1.")
 
     if args.mjx_warp_njmax < 1:
         raise ValueError("--mjx-warp-njmax must be at least 1.")
+
+
+# Combine default and user-requested contact excludes.
+def get_requested_contact_excludes(args: argparse.Namespace) -> list[tuple[str, str]]:
+    contact_excludes: list[tuple[str, str]] = []
+
+    if not args.skip_default_contact_excludes:
+        contact_excludes.extend(DEFAULT_CONTACT_EXCLUDES)
+
+    for body1, body2 in args.contact_exclude:
+        contact_excludes.append((body1, body2))
+
+    return contact_excludes
 
 
 def main() -> int:
@@ -1117,6 +1311,13 @@ def main() -> int:
 
     print("Finished adding position actuators.")
 
+    add_contact_excludes(
+        robot_mjcf_path=robot_mjcf_path,
+        contact_excludes=get_requested_contact_excludes(args),
+    )
+
+    print("Finished adding contact excludes.")
+
     scene_xml_path = write_scene_xml(
         output_dir=output_dir,
         model_name=output_name,
@@ -1140,7 +1341,6 @@ def main() -> int:
         max_pair_examples_to_print=args.max_contact_pairs_to_print,
     )
 
-    contact_sampling_summary = None
     if not args.skip_contact_sampling:
         contact_sampling_summary = sample_contacts(
             model=compiled_scene_model,
@@ -1153,6 +1353,8 @@ def main() -> int:
             contact_sampling_summary=contact_sampling_summary,
             mjx_warp_naconmax=args.mjx_warp_naconmax,
             mjx_warp_njmax=args.mjx_warp_njmax,
+            planned_mjx_world_count=args.planned_mjx_world_count,
+            allocation_headroom=args.allocation_headroom,
         )
 
     if not args.skip_mjx_check:
