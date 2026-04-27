@@ -33,6 +33,7 @@ git clone https://gitlab.com/robco-public/ros/robco_ros2 || true
 # Change commit here to update
 cd robco_ros2 && git checkout ff95fb79023b620f943b1b7bd4711ce34ff8e752
 cd ${SCRIPT_DIR}/ros2_ws
+source /opt/ros/jazzy/setup.bash
 
 echo "Checking rosdep cache status..."
 ROSDEP_CACHE_INDEX="$HOME/.ros/rosdep/sources.cache/index"
