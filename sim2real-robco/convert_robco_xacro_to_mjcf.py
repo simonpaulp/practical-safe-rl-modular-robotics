@@ -23,6 +23,18 @@ from mujoco import mjx
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
 DEFAULT_CONTACT_EXCLUDES = [("joint0", "joint0_distal")]
 
+# This is the action contract for the generated model. If the xacro changes
+# the movable joint names or order, update this tuple rather than relying on
+# whatever order happens to fall out of the URDF/XML parser.
+CANONICAL_MOVABLE_JOINT_NAMES: tuple[str, ...] = (
+    "joint0_joint",
+    "joint1_joint",
+    "joint2_joint",
+    "joint3_joint",
+    "joint4_joint",
+    "joint5_joint",
+)
+
 # Only synthesize collisions for links that are intentionally simplified later.
 # Converting every visual-only link into collision would make decorative meshes
 # or empty kinematic helper links collide accidentally. The RobCo end-effector
@@ -149,6 +161,34 @@ def sanitize_name(name: str) -> str:
     if not sanitized_name:
         raise ValueError(f"Could not derive a valid name from '{name}'.")
     return sanitized_name
+
+
+# The actuator names follow from the canonical joint order and define action order.
+def get_canonical_actuator_names() -> tuple[str, ...]:
+    return tuple(f"{joint_name}_position" for joint_name in CANONICAL_MOVABLE_JOINT_NAMES)
+
+
+# Fail loudly when the xacro no longer matches the action contract.
+def get_ordered_movable_joint_names(joint_limits: dict[str, dict[str, float | None]]) -> list[str]:
+    available_joint_names = set(joint_limits)
+    expected_joint_names = set(CANONICAL_MOVABLE_JOINT_NAMES)
+
+    missing_joint_names = sorted(expected_joint_names - available_joint_names)
+    unexpected_joint_names = sorted(available_joint_names - expected_joint_names)
+
+    if missing_joint_names or unexpected_joint_names:
+        message_parts = ["Movable joint set does not match CANONICAL_MOVABLE_JOINT_NAMES."]
+
+        if missing_joint_names:
+            message_parts.append(f"Missing movable joints: {missing_joint_names}")
+
+        if unexpected_joint_names:
+            message_parts.append(f"Unexpected movable joints: {unexpected_joint_names}")
+
+        message_parts.append("Update CANONICAL_MOVABLE_JOINT_NAMES so the policy action order is explicit.")
+        raise RuntimeError("\n".join(message_parts))
+
+    return list(CANONICAL_MOVABLE_JOINT_NAMES)
 
 
 # Use the xacro CLI because this matches the normal ROS workflow and package lookup behavior.
@@ -857,12 +897,14 @@ def apply_joint_dynamics_and_limits(
     mujoco_element = tree.getroot()
 
     movable_joint_limits = get_movable_joint_limits(cleaned_urdf_path)
+    ordered_joint_names = get_ordered_movable_joint_names(movable_joint_limits)
     joint_elements_by_name = get_named_mjcf_joint_elements(mujoco_element)
 
     missing_joint_names: list[str] = []
     applied_count = 0
 
-    for joint_name, limits in movable_joint_limits.items():
+    for joint_name in ordered_joint_names:
+        limits = movable_joint_limits[joint_name]
         joint_element = joint_elements_by_name.get(joint_name)
         if joint_element is None:
             missing_joint_names.append(joint_name)
@@ -899,7 +941,7 @@ def apply_joint_dynamics_and_limits(
     print(f"[INFO] Applied passive joint dynamics and joint torque limits to {applied_count} movable joints.")
 
 
-# Add basic position actuators so the converted robot can be moved immediately.
+# Add position actuators in the canonical policy action order.
 def add_position_actuators(
     robot_mjcf_path: Path,
     cleaned_urdf_path: Path,
@@ -907,6 +949,7 @@ def add_position_actuators(
     tree = ElementTree.parse(robot_mjcf_path)
     mujoco_element = tree.getroot()
     joint_limits = get_movable_joint_limits(cleaned_urdf_path)
+    ordered_joint_names = get_ordered_movable_joint_names(joint_limits)
 
     existing_actuator_element = mujoco_element.find("actuator")
     if existing_actuator_element is not None:
@@ -914,7 +957,8 @@ def add_position_actuators(
 
     actuator_element = ElementTree.SubElement(mujoco_element, "actuator")
 
-    for joint_name, limits in joint_limits.items():
+    for joint_name in ordered_joint_names:
+        limits = joint_limits[joint_name]
         config = get_joint_control_config(joint_name)
         validate_joint_control_config(joint_name, config)
 
@@ -941,6 +985,10 @@ def add_position_actuators(
         position_element.set("forcelimited", "true")
 
     write_xml(tree, robot_mjcf_path)
+
+    print("[INFO] Generated actuator/action order:")
+    for action_index, actuator_name in enumerate(get_canonical_actuator_names()):
+        print(f"  action[{action_index}] -> {actuator_name}")
 
 
 # Ensure primitive fitting to mesh assets uses an explicit compiler policy.
@@ -1160,6 +1208,72 @@ def get_mujoco_name(model: mujoco.MjModel, object_type: mujoco.mjtObj, object_id
     if name is None:
         return f"<unnamed:{object_id}>"
     return name
+
+
+# Resolve a required MuJoCo object by name.
+def get_mujoco_id_or_raise(model: mujoco.MjModel, object_type: mujoco.mjtObj, object_name: str) -> int:
+    object_id = mujoco.mj_name2id(model, object_type, object_name)
+
+    if object_id < 0:
+        raise RuntimeError(f"MuJoCo model is missing required object {object_name!r} of type {object_type}.")
+
+    return object_id
+
+
+# Check the compiled actuator vector against the policy action contract.
+def assert_compiled_action_interface(model: mujoco.MjModel) -> None:
+    expected_actuator_names = get_canonical_actuator_names()
+
+    if model.nu != len(expected_actuator_names):
+        raise RuntimeError(
+            f"Compiled MuJoCo model has the wrong number of actuators.\nExpected: {len(expected_actuator_names)}\nActual:   {model.nu}"
+        )
+
+    actual_actuator_names: list[str] = []
+    for actuator_id in range(model.nu):
+        actual_actuator_names.append(get_mujoco_name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, actuator_id))
+
+    if tuple(actual_actuator_names) != expected_actuator_names:
+        raise RuntimeError(
+            "Compiled actuator order does not match the canonical policy action order.\n"
+            f"Expected: {list(expected_actuator_names)}\n"
+            f"Actual:   {actual_actuator_names}"
+        )
+
+    for actuator_id, expected_joint_name in enumerate(CANONICAL_MOVABLE_JOINT_NAMES):
+        expected_actuator_name = expected_actuator_names[actuator_id]
+        expected_actuator_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_ACTUATOR, expected_actuator_name)
+        expected_joint_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_JOINT, expected_joint_name)
+
+        if expected_actuator_id != actuator_id:
+            raise RuntimeError(
+                f"Actuator {expected_actuator_name!r} exists, but not at the canonical index.\n"
+                f"Expected index: {actuator_id}\n"
+                f"Actual index:   {expected_actuator_id}"
+            )
+
+        actuator_transmission_type = int(model.actuator_trntype[actuator_id])
+        if actuator_transmission_type != int(mujoco.mjtTrn.mjTRN_JOINT):
+            raise RuntimeError(
+                f"Actuator {expected_actuator_name!r} is not a joint-transmission actuator. Compiled transmission type: {actuator_transmission_type}"
+            )
+
+        actual_joint_id = int(model.actuator_trnid[actuator_id, 0])
+        if actual_joint_id != expected_joint_id:
+            actual_joint_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_JOINT, actual_joint_id)
+            raise RuntimeError(
+                f"Actuator {expected_actuator_name!r} drives the wrong joint.\n"
+                f"Expected joint: {expected_joint_name!r} id={expected_joint_id}\n"
+                f"Actual joint:   {actual_joint_name!r} id={actual_joint_id}"
+            )
+
+    print("[INFO] Compiled action interface:")
+    for action_index, expected_joint_name in enumerate(CANONICAL_MOVABLE_JOINT_NAMES):
+        actuator_name = expected_actuator_names[action_index]
+        joint_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_JOINT, expected_joint_name)
+        qpos_address = int(model.jnt_qposadr[joint_id])
+        qvel_address = int(model.jnt_dofadr[joint_id])
+        print(f"  action[{action_index}] -> {actuator_name} -> {expected_joint_name} (qpos[{qpos_address}], qvel[{qvel_address}])")
 
 
 # Match the compiled model's actual contact bitmask state.
@@ -2022,6 +2136,12 @@ def main() -> int:
     print("Finished writing scene xml.")
 
     compiled_scene_model = mujoco.MjModel.from_xml_path(str(scene_xml_path))
+
+    assert_compiled_action_interface(
+        model=compiled_scene_model,
+    )
+
+    print("Finished checking compiled action interface.")
 
     print_used_mesh_vertex_counts(
         model=compiled_scene_model,
