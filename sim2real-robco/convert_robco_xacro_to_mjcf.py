@@ -23,10 +23,10 @@ from mujoco import mjx
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
 DEFAULT_CONTACT_EXCLUDES = [("joint0", "joint0_distal")]
 
-# This is the action contract for the generated model. If the xacro changes
-# the movable joint names or order, update this tuple rather than relying on
-# whatever order happens to fall out of the URDF/XML parser.
-CANONICAL_MOVABLE_JOINT_NAMES: tuple[str, ...] = (
+# This is the action contract for the arm part of the generated model.
+# The six robot joints must stay explicit and ordered even if we later add
+# auxiliary joints such as gripper fingers.
+CANONICAL_ARM_JOINT_NAMES: tuple[str, ...] = (
     "joint0_joint",
     "joint1_joint",
     "joint2_joint",
@@ -34,6 +34,81 @@ CANONICAL_MOVABLE_JOINT_NAMES: tuple[str, ...] = (
     "joint4_joint",
     "joint5_joint",
 )
+
+# Generated gripper attachment configuration.
+ADD_GENERATED_GRIPPER = True
+
+GRIPPER_PARENT_LINK_NAME = "tool"
+GRIPPER_BODY_LINK_NAME = "gripper"
+GRIPPER_FIXED_JOINT_NAME = "tool__gripper"
+GRIPPER_LEFT_FINGER_LINK_NAME = "gripper_left_finger"
+GRIPPER_RIGHT_FINGER_LINK_NAME = "gripper_right_finger"
+GRIPPER_LEFT_FINGER_JOINT_NAME = "gripper_left_finger_joint"
+GRIPPER_RIGHT_FINGER_JOINT_NAME = "gripper_right_finger_joint"
+
+GENERATED_GRIPPER_MOVABLE_JOINT_NAMES: tuple[str, ...] = (
+    GRIPPER_LEFT_FINGER_JOINT_NAME,
+    GRIPPER_RIGHT_FINGER_JOINT_NAME,
+)
+
+# Generated meshes live in the same repo as this conversion script rather than
+# in the source ROS package tree, so use a dedicated prefix to resolve only
+# those mesh paths relative to this script without changing how xacro/package://
+# meshes are resolved.
+GENERATED_URDF_RELATIVE_MESH_PREFIX = "generated://"
+
+GRIPPER_BODY_VISUAL_MESH_FILENAME = f"{GENERATED_URDF_RELATIVE_MESH_PREFIX}gripper-body-without-fingers-simplified.stl"
+GRIPPER_FINGER_VISUAL_MESH_FILENAME = f"{GENERATED_URDF_RELATIVE_MESH_PREFIX}gripper-finger.stl"
+
+# Assumed gripper mount/frame convention:
+# - The generated gripper link frame is the mounting frame attached to the tool.
+# - The simplified body box extends forward along +Z from that mount.
+# - The provided visual meshes are assumed to already use the intended local
+#   link frames. If the imported visuals are offset or mirrored, adjust the
+#   GRIPPER_*_VISUAL_ORIGIN_* and finger-joint pose constants below.
+GRIPPER_MOUNT_TO_TOOL_XYZ = (0.0, 0.0, 0.0)
+GRIPPER_MOUNT_TO_TOOL_RPY = (0.0, 0.0, 0.0)
+
+GRIPPER_BODY_VISUAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
+GRIPPER_BODY_VISUAL_ORIGIN_RPY = (0.0, 0.0, 0.0)
+
+# Approximate the gripper body inertia with a box and total mass 0.25 kg.
+#   X = thickness = first value in GRIPPER_BODY_APPROX_BOX_SIZE_XYZ
+#   Y = width     = second value in GRIPPER_BODY_APPROX_BOX_SIZE_XYZ
+#   Z = length    = third value in GRIPPER_BODY_APPROX_BOX_SIZE_XYZ
+# Box center is halfway forward from the mounting face.
+GRIPPER_BODY_APPROX_BOX_SIZE_XYZ = (0.032, 0.056, 0.070)
+GRIPPER_BODY_APPROX_BOX_CENTER_XYZ = (0.0, 0.0, 0.035)
+GRIPPER_BODY_APPROX_BOX_RPY = (0.0, 0.0, 0.0)
+GRIPPER_BODY_APPROX_MASS = 0.25
+
+# Two independent slide joints are easier to model, while a higher-level wrapper
+# outside this conversion script can later map a binary open/close command onto
+# the pair of finger actuators.
+GRIPPER_FINGER_STROKE = 0.010
+GRIPPER_FINGER_JOINT_LIMIT_EFFORT = 20.0
+GRIPPER_FINGER_JOINT_LIMIT_VELOCITY = 0.20
+
+GRIPPER_LEFT_FINGER_JOINT_ORIGIN_XYZ = (0.0, 0.028, 0.060)
+GRIPPER_LEFT_FINGER_JOINT_ORIGIN_RPY = (0.0, 0.0, 0.0)
+GRIPPER_LEFT_FINGER_JOINT_AXIS_XYZ = (0.0, -1.0, 0.0)
+
+GRIPPER_RIGHT_FINGER_JOINT_ORIGIN_XYZ = (0.0, -0.028, 0.060)
+GRIPPER_RIGHT_FINGER_JOINT_ORIGIN_RPY = (0.0, 0.0, 0.0)
+GRIPPER_RIGHT_FINGER_JOINT_AXIS_XYZ = (0.0, 1.0, 0.0)
+
+GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
+GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_RPY = (0.0, 0.0, 0.0)
+GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
+GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_RPY = (0.0, 0.0, 0.0)
+
+# The requested 0.25 kg approximation is placed on the gripper body.
+# The sliding finger links still need small non-zero inertials so MuJoCo can
+# simulate them as dynamic slide-joint bodies, but these placeholder masses are
+# kept negligible so they do not materially change the total payload mass.
+GRIPPER_FINGER_PLACEHOLDER_MASS = 1.0e-2
+GRIPPER_FINGER_PLACEHOLDER_BOX_SIZE_XYZ = (0.02, 0.02, 0.05)
+GRIPPER_FINGER_PLACEHOLDER_INERTIAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
 
 # Only synthesize collisions for links that are intentionally simplified later.
 # Converting every visual-only link into collision would make decorative meshes
@@ -132,21 +207,35 @@ DEFAULT_JOINT_CONTROL_CONFIG = JointControlConfig(
 # DEFAULT_JOINT_CONTROL_CONFIG. Keep controller parameters in the actuator
 # fields and passive/mechanical parameters in the joint fields.
 JOINT_CONTROL_CONFIG_BY_NAME: dict[str, JointControlConfig] = {
-    # "joint0": JointControlConfig(
-    #     actuator_kp=100.0,
-    #     actuator_dampratio=1.0,
-    #     actuator_ctrlrange=None,
-    #     actuator_forcerange=(-50.0, 50.0),
-    #     joint_damping=1.0,
-    #     joint_frictionloss=0.01,
-    #     joint_armature=0.01,
-    #     joint_actuatorfrcrange=(-50.0, 50.0),
-    # ),
+    GRIPPER_LEFT_FINGER_JOINT_NAME: JointControlConfig(
+        actuator_kp=2000.0,
+        actuator_dampratio=1.0,
+        actuator_ctrlrange=(0.0, GRIPPER_FINGER_STROKE),
+        actuator_forcerange=(-GRIPPER_FINGER_JOINT_LIMIT_EFFORT, GRIPPER_FINGER_JOINT_LIMIT_EFFORT),
+        joint_damping=1.0,
+        joint_frictionloss=0.0,
+        joint_armature=0.001,
+        joint_actuatorfrcrange=(-GRIPPER_FINGER_JOINT_LIMIT_EFFORT, GRIPPER_FINGER_JOINT_LIMIT_EFFORT),
+    ),
+    GRIPPER_RIGHT_FINGER_JOINT_NAME: JointControlConfig(
+        actuator_kp=2000.0,
+        actuator_dampratio=1.0,
+        actuator_ctrlrange=(0.0, GRIPPER_FINGER_STROKE),
+        actuator_forcerange=(-GRIPPER_FINGER_JOINT_LIMIT_EFFORT, GRIPPER_FINGER_JOINT_LIMIT_EFFORT),
+        joint_damping=1.0,
+        joint_frictionloss=0.0,
+        joint_armature=0.001,
+        joint_actuatorfrcrange=(-GRIPPER_FINGER_JOINT_LIMIT_EFFORT, GRIPPER_FINGER_JOINT_LIMIT_EFFORT),
+    ),
 }
 
 
 def get_repo_root_dir() -> Path:
     return Path(__file__).resolve().parents[1]
+
+
+def get_generated_asset_root_dir() -> Path:
+    return Path(__file__).resolve().parent
 
 
 # All generated files live next to this script.
@@ -163,21 +252,30 @@ def sanitize_name(name: str) -> str:
     return sanitized_name
 
 
-# The actuator names follow from the canonical joint order and define action order.
-def get_canonical_actuator_names() -> tuple[str, ...]:
-    return tuple(f"{joint_name}_position" for joint_name in CANONICAL_MOVABLE_JOINT_NAMES)
+def get_expected_movable_joint_names() -> tuple[str, ...]:
+    if ADD_GENERATED_GRIPPER:
+        return CANONICAL_ARM_JOINT_NAMES + GENERATED_GRIPPER_MOVABLE_JOINT_NAMES
+    return CANONICAL_ARM_JOINT_NAMES
 
 
-# Fail loudly when the xacro no longer matches the action contract.
+def get_canonical_arm_actuator_names() -> tuple[str, ...]:
+    return tuple(f"{joint_name}_position" for joint_name in CANONICAL_ARM_JOINT_NAMES)
+
+
+def get_expected_actuator_names() -> tuple[str, ...]:
+    return tuple(f"{joint_name}_position" for joint_name in get_expected_movable_joint_names())
+
+
+# Fail loudly when the xacro no longer matches the explicit movable-joint contract.
 def get_ordered_movable_joint_names(joint_limits: dict[str, dict[str, float | None]]) -> list[str]:
     available_joint_names = set(joint_limits)
-    expected_joint_names = set(CANONICAL_MOVABLE_JOINT_NAMES)
+    expected_joint_names = set(get_expected_movable_joint_names())
 
     missing_joint_names = sorted(expected_joint_names - available_joint_names)
     unexpected_joint_names = sorted(available_joint_names - expected_joint_names)
 
     if missing_joint_names or unexpected_joint_names:
-        message_parts = ["Movable joint set does not match CANONICAL_MOVABLE_JOINT_NAMES."]
+        message_parts = ["Movable joint set does not match the expected explicit joint set."]
 
         if missing_joint_names:
             message_parts.append(f"Missing movable joints: {missing_joint_names}")
@@ -185,10 +283,10 @@ def get_ordered_movable_joint_names(joint_limits: dict[str, dict[str, float | No
         if unexpected_joint_names:
             message_parts.append(f"Unexpected movable joints: {unexpected_joint_names}")
 
-        message_parts.append("Update CANONICAL_MOVABLE_JOINT_NAMES so the policy action order is explicit.")
+        message_parts.append("Update the explicit joint-name tuples so the actuator/control order remains intentional.")
         raise RuntimeError("\n".join(message_parts))
 
-    return list(CANONICAL_MOVABLE_JOINT_NAMES)
+    return list(get_expected_movable_joint_names())
 
 
 # Use the xacro CLI because this matches the normal ROS workflow and package lookup behavior.
@@ -218,6 +316,214 @@ def strip_ros_only_urdf_tags(robot_element: ElementTree.Element) -> None:
         tag_without_namespace = get_xml_local_tag(child_element)
         if tag_without_namespace not in TOP_LEVEL_URDF_TAGS_TO_KEEP:
             robot_element.remove(child_element)
+
+
+def format_xml_float(value: float) -> str:
+    return f"{value:g}"
+
+
+def format_xml_range(value_range: tuple[float, float]) -> str:
+    lower, upper = value_range
+    return f"{format_xml_float(lower)} {format_xml_float(upper)}"
+
+
+def format_xml_vector(values: tuple[float, ...]) -> str:
+    return " ".join(format_xml_float(value) for value in values)
+
+
+def get_box_inertia_diagonal(
+    mass: float,
+    box_size_xyz: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    if not math.isfinite(mass) or mass <= 0.0:
+        raise ValueError(f"Box mass must be finite and positive, got: {mass}")
+
+    x_size, y_size, z_size = box_size_xyz
+    for axis_name, axis_size in zip(("x", "y", "z"), box_size_xyz):
+        if not math.isfinite(axis_size) or axis_size <= 0.0:
+            raise ValueError(f"Box size along {axis_name} must be finite and positive, got: {axis_size}")
+
+    ixx = mass * (y_size * y_size + z_size * z_size) / 12.0
+    iyy = mass * (x_size * x_size + z_size * z_size) / 12.0
+    izz = mass * (x_size * x_size + y_size * y_size) / 12.0
+    return ixx, iyy, izz
+
+
+def get_required_urdf_link(robot_element: ElementTree.Element, link_name: str) -> ElementTree.Element:
+    matching_link_elements = [link_element for link_element in robot_element.findall("link") if link_element.attrib.get("name") == link_name]
+
+    if not matching_link_elements:
+        raise RuntimeError(f"Required URDF link {link_name!r} was not found.")
+
+    if len(matching_link_elements) > 1:
+        raise RuntimeError(f"Duplicate URDF link name found: {link_name!r}")
+
+    return matching_link_elements[0]
+
+
+def assert_urdf_name_available(robot_element: ElementTree.Element, tag_name: str, object_name: str) -> None:
+    for element in robot_element.findall(tag_name):
+        if element.attrib.get("name") == object_name:
+            raise RuntimeError(f"Cannot add generated {tag_name} {object_name!r}: name already exists.")
+
+
+def build_generated_gripper_fragment_xml() -> str:
+    body_ixx, body_iyy, body_izz = get_box_inertia_diagonal(
+        mass=GRIPPER_BODY_APPROX_MASS,
+        box_size_xyz=GRIPPER_BODY_APPROX_BOX_SIZE_XYZ,
+    )
+    finger_ixx, finger_iyy, finger_izz = get_box_inertia_diagonal(
+        mass=GRIPPER_FINGER_PLACEHOLDER_MASS,
+        box_size_xyz=GRIPPER_FINGER_PLACEHOLDER_BOX_SIZE_XYZ,
+    )
+
+    # Keep the physically reviewed gripper layout visible in one place by
+    # injecting a small URDF fragment directly, rather than hiding these fixed
+    # geometry constants behind another layer of Python object generation.
+    return f"""
+<link name="{GRIPPER_BODY_LINK_NAME}">
+  <visual>
+    <origin xyz="{format_xml_vector(GRIPPER_BODY_VISUAL_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_BODY_VISUAL_ORIGIN_RPY)}"/>
+    <geometry>
+      <mesh filename="{GRIPPER_BODY_VISUAL_MESH_FILENAME}"/>
+    </geometry>
+  </visual>
+  <collision>
+    <origin xyz="{format_xml_vector(GRIPPER_BODY_APPROX_BOX_CENTER_XYZ)}" rpy="{format_xml_vector(GRIPPER_BODY_APPROX_BOX_RPY)}"/>
+    <geometry>
+      <box size="{format_xml_vector(GRIPPER_BODY_APPROX_BOX_SIZE_XYZ)}"/>
+    </geometry>
+  </collision>
+  <inertial>
+    <origin xyz="{format_xml_vector(GRIPPER_BODY_APPROX_BOX_CENTER_XYZ)}" rpy="0 0 0"/>
+    <mass value="{format_xml_float(GRIPPER_BODY_APPROX_MASS)}"/>
+    <inertia
+      ixx="{format_xml_float(body_ixx)}"
+      ixy="0"
+      ixz="0"
+      iyy="{format_xml_float(body_iyy)}"
+      iyz="0"
+      izz="{format_xml_float(body_izz)}"/>
+  </inertial>
+</link>
+
+<joint name="{GRIPPER_FIXED_JOINT_NAME}" type="fixed">
+  <origin xyz="{format_xml_vector(GRIPPER_MOUNT_TO_TOOL_XYZ)}" rpy="{format_xml_vector(GRIPPER_MOUNT_TO_TOOL_RPY)}"/>
+  <parent link="{GRIPPER_PARENT_LINK_NAME}"/>
+  <child link="{GRIPPER_BODY_LINK_NAME}"/>
+</joint>
+
+<link name="{GRIPPER_LEFT_FINGER_LINK_NAME}">
+  <visual>
+    <origin xyz="{format_xml_vector(GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_RPY)}"/>
+    <geometry>
+      <mesh filename="{GRIPPER_FINGER_VISUAL_MESH_FILENAME}"/>
+    </geometry>
+  </visual>
+  <collision>
+    <origin xyz="{format_xml_vector(GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_RPY)}"/>
+    <geometry>
+      <mesh filename="{GRIPPER_FINGER_VISUAL_MESH_FILENAME}"/>
+    </geometry>
+  </collision>
+  <inertial>
+    <origin xyz="{format_xml_vector(GRIPPER_FINGER_PLACEHOLDER_INERTIAL_ORIGIN_XYZ)}" rpy="0 0 0"/>
+    <mass value="{format_xml_float(GRIPPER_FINGER_PLACEHOLDER_MASS)}"/>
+    <inertia
+      ixx="{format_xml_float(finger_ixx)}"
+      ixy="0"
+      ixz="0"
+      iyy="{format_xml_float(finger_iyy)}"
+      iyz="0"
+      izz="{format_xml_float(finger_izz)}"/>
+  </inertial>
+</link>
+
+<joint name="{GRIPPER_LEFT_FINGER_JOINT_NAME}" type="prismatic">
+  <origin xyz="{format_xml_vector(GRIPPER_LEFT_FINGER_JOINT_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_LEFT_FINGER_JOINT_ORIGIN_RPY)}"/>
+  <axis xyz="{format_xml_vector(GRIPPER_LEFT_FINGER_JOINT_AXIS_XYZ)}"/>
+  <limit
+    lower="0"
+    upper="{format_xml_float(GRIPPER_FINGER_STROKE)}"
+    effort="{format_xml_float(GRIPPER_FINGER_JOINT_LIMIT_EFFORT)}"
+    velocity="{format_xml_float(GRIPPER_FINGER_JOINT_LIMIT_VELOCITY)}"/>
+  <parent link="{GRIPPER_BODY_LINK_NAME}"/>
+  <child link="{GRIPPER_LEFT_FINGER_LINK_NAME}"/>
+</joint>
+
+<link name="{GRIPPER_RIGHT_FINGER_LINK_NAME}">
+  <visual>
+    <origin xyz="{format_xml_vector(GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_RPY)}"/>
+    <geometry>
+      <mesh filename="{GRIPPER_FINGER_VISUAL_MESH_FILENAME}"/>
+    </geometry>
+  </visual>
+  <collision>
+    <origin xyz="{format_xml_vector(GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_RPY)}"/>
+    <geometry>
+      <mesh filename="{GRIPPER_FINGER_VISUAL_MESH_FILENAME}"/>
+    </geometry>
+  </collision>
+  <inertial>
+    <origin xyz="{format_xml_vector(GRIPPER_FINGER_PLACEHOLDER_INERTIAL_ORIGIN_XYZ)}" rpy="0 0 0"/>
+    <mass value="{format_xml_float(GRIPPER_FINGER_PLACEHOLDER_MASS)}"/>
+    <inertia
+      ixx="{format_xml_float(finger_ixx)}"
+      ixy="0"
+      ixz="0"
+      iyy="{format_xml_float(finger_iyy)}"
+      iyz="0"
+      izz="{format_xml_float(finger_izz)}"/>
+  </inertial>
+</link>
+
+<joint name="{GRIPPER_RIGHT_FINGER_JOINT_NAME}" type="prismatic">
+  <origin xyz="{format_xml_vector(GRIPPER_RIGHT_FINGER_JOINT_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_RIGHT_FINGER_JOINT_ORIGIN_RPY)}"/>
+  <axis xyz="{format_xml_vector(GRIPPER_RIGHT_FINGER_JOINT_AXIS_XYZ)}"/>
+  <limit
+    lower="0"
+    upper="{format_xml_float(GRIPPER_FINGER_STROKE)}"
+    effort="{format_xml_float(GRIPPER_FINGER_JOINT_LIMIT_EFFORT)}"
+    velocity="{format_xml_float(GRIPPER_FINGER_JOINT_LIMIT_VELOCITY)}"/>
+  <parent link="{GRIPPER_BODY_LINK_NAME}"/>
+  <child link="{GRIPPER_RIGHT_FINGER_LINK_NAME}"/>
+</joint>
+""".strip()
+
+
+def append_generated_gripper_attachment(robot_element: ElementTree.Element) -> None:
+    if not ADD_GENERATED_GRIPPER:
+        print("[INFO] No generated gripper attachment configured.")
+        return
+
+    get_required_urdf_link(robot_element, GRIPPER_PARENT_LINK_NAME)
+
+    for link_name in (
+        GRIPPER_BODY_LINK_NAME,
+        GRIPPER_LEFT_FINGER_LINK_NAME,
+        GRIPPER_RIGHT_FINGER_LINK_NAME,
+    ):
+        assert_urdf_name_available(robot_element, "link", link_name)
+
+    for joint_name in (
+        GRIPPER_FIXED_JOINT_NAME,
+        GRIPPER_LEFT_FINGER_JOINT_NAME,
+        GRIPPER_RIGHT_FINGER_JOINT_NAME,
+    ):
+        assert_urdf_name_available(robot_element, "joint", joint_name)
+
+    fragment_xml = build_generated_gripper_fragment_xml()
+    wrapper_element = ElementTree.fromstring(f"<fragment>{fragment_xml}</fragment>")
+
+    for child_element in list(wrapper_element):
+        tag_without_namespace = get_xml_local_tag(child_element)
+        if tag_without_namespace not in {"link", "joint"}:
+            raise RuntimeError(f"Generated gripper URDF fragment contains unsupported top-level tag <{child_element.tag}>.")
+        robot_element.append(child_element)
+
+    print(f"[INFO] Added generated gripper attachment under parent link {GRIPPER_PARENT_LINK_NAME!r}.")
+    print(f"[INFO] Generated gripper body visual mesh:   {GRIPPER_BODY_VISUAL_MESH_FILENAME}")
+    print(f"[INFO] Generated gripper finger visual mesh: {GRIPPER_FINGER_VISUAL_MESH_FILENAME}")
 
 
 def remove_empty_mesh_children(geometry_element: ElementTree.Element) -> int:
@@ -394,8 +700,11 @@ def ensure_mujoco_compiler_tag(
     compiler_element.set("strippath", "false")
 
 
-# Resolve only the path formats we actually expect from ROS descriptions.
 def resolve_mesh_path(mesh_filename: str, xacro_file_path: Path) -> tuple[Path, str | None]:
+    if mesh_filename.startswith(GENERATED_URDF_RELATIVE_MESH_PREFIX):
+        relative_path = mesh_filename.removeprefix(GENERATED_URDF_RELATIVE_MESH_PREFIX)
+        return (get_generated_asset_root_dir() / relative_path).resolve(), "__generated__"
+
     if mesh_filename.startswith("package://"):
         package_path = mesh_filename.removeprefix("package://")
         package_name, relative_path = package_path.split("/", maxsplit=1)
@@ -412,16 +721,24 @@ def resolve_mesh_path(mesh_filename: str, xacro_file_path: Path) -> tuple[Path, 
     return (xacro_file_path.parent / mesh_path).resolve(), None
 
 
-# Preserve package-relative layout instead of hiding path bugs.
 def get_asset_relative_path(source_mesh_path: Path, package_name: str | None) -> Path:
     if package_name is not None:
+        if package_name == "__generated__":
+            generated_asset_root_dir = get_generated_asset_root_dir().resolve()
+            return Path("generated") / source_mesh_path.resolve().relative_to(generated_asset_root_dir)
+
         package_share_dir = Path(get_package_share_directory(package_name)).resolve()
         return Path(package_name) / source_mesh_path.resolve().relative_to(package_share_dir)
 
     if not source_mesh_path.is_absolute():
         raise ValueError(f"Expected an absolute mesh path, got: {source_mesh_path}")
 
-    safe_anchor_name = sanitize_name(source_mesh_path.anchor.replace(":", ""))
+    anchor = source_mesh_path.anchor
+    if anchor == "/":
+        safe_anchor_name = "posix_root"
+    else:
+        safe_anchor_name = sanitize_name(anchor.replace(":", ""))
+
     relative_parts = source_mesh_path.parts[1:]
     return Path("absolute_paths") / safe_anchor_name / Path(*relative_parts)
 
@@ -496,7 +813,7 @@ def copy_or_convert_mesh(
 
         return target_mesh_path.resolve()
 
-    if source_suffix in {".obj", ".msh"}:  # No STL because mujoco only supports binary STL so we also need to convert ASCII STL files
+    if source_suffix in {".obj", ".msh"}:
         target_mesh_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_mesh_path, target_mesh_path)
         return target_mesh_path.resolve()
@@ -554,6 +871,9 @@ def write_cleaned_urdf(
         keep_visuals=keep_visuals,
         preserve_static_bodies=preserve_static_bodies,
     )
+    append_generated_gripper_attachment(
+        robot_element=robot_element,
+    )
     add_configured_collision_fallbacks_from_visuals(
         robot_element=robot_element,
         fallback_link_names=FALLBACK_COLLISION_FROM_VISUAL_LINK_NAMES,
@@ -601,17 +921,7 @@ def is_non_colliding_xml_geom(geom_element: ElementTree.Element) -> bool:
     return contype == 0.0 and conaffinity == 0.0
 
 
-# Name only mesh geoms that can participate in collision.
-def is_collision_mesh_xml_geom(geom_element: ElementTree.Element) -> bool:
-    geom_type = geom_element.attrib.get("type")
-    mesh_name = geom_element.attrib.get("mesh")
-
-    if geom_type != "mesh":
-        return False
-
-    if mesh_name is None:
-        return False
-
+def is_collidable_xml_geom(geom_element: ElementTree.Element) -> bool:
     return not is_non_colliding_xml_geom(geom_element)
 
 
@@ -627,8 +937,8 @@ def make_unique_name(candidate_name: str, existing_names: set[str]) -> str:
     return f"{candidate_name}_{suffix}"
 
 
-# Add stable names to generated collision mesh geoms for contact debugging.
-def name_collision_mesh_geoms(robot_mjcf_path: Path) -> None:
+# Add stable names to all generated collidable geoms for contact debugging.
+def name_collidable_geoms(robot_mjcf_path: Path) -> None:
     tree = ElementTree.parse(robot_mjcf_path)
     mujoco_element = tree.getroot()
     existing_geom_names = {geom_element.attrib["name"] for geom_element in mujoco_element.findall(".//geom") if "name" in geom_element.attrib}
@@ -640,15 +950,14 @@ def name_collision_mesh_geoms(robot_mjcf_path: Path) -> None:
         if body_name is None:
             continue
 
-        collision_mesh_geom_elements = [geom_element for geom_element in body_element.findall("geom") if is_collision_mesh_xml_geom(geom_element)]
+        collidable_geom_elements = [geom_element for geom_element in body_element.findall("geom") if is_collidable_xml_geom(geom_element)]
 
-        for index, geom_element in enumerate(collision_mesh_geom_elements, start=1):
+        for index, geom_element in enumerate(collidable_geom_elements, start=1):
             if "name" in geom_element.attrib:
                 continue
 
             safe_body_name = sanitize_name(body_name)
-
-            candidate_name = f"{safe_body_name}_collision" if len(collision_mesh_geom_elements) == 1 else f"{safe_body_name}_collision_{index}"
+            candidate_name = f"{safe_body_name}_collision" if len(collidable_geom_elements) == 1 else f"{safe_body_name}_collision_{index}"
 
             geom_name = make_unique_name(candidate_name, existing_geom_names)
             geom_element.set("name", geom_name)
@@ -658,7 +967,7 @@ def name_collision_mesh_geoms(robot_mjcf_path: Path) -> None:
     if renamed_count > 0:
         write_xml(tree, robot_mjcf_path)
 
-    print(f"[INFO] Named {renamed_count} collision mesh geoms.")
+    print(f"[INFO] Named {renamed_count} collidable geoms.")
 
 
 # Insert <contact> before actuator/sensor/keyframe sections when possible.
@@ -755,15 +1064,6 @@ def get_movable_joint_limits(cleaned_urdf_path: Path) -> dict[str, dict[str, flo
         }
 
     return joint_limits
-
-
-def format_xml_float(value: float) -> str:
-    return f"{value:g}"
-
-
-def format_xml_range(value_range: tuple[float, float]) -> str:
-    lower, upper = value_range
-    return f"{format_xml_float(lower)} {format_xml_float(upper)}"
 
 
 def validate_finite_non_negative(
@@ -941,7 +1241,7 @@ def apply_joint_dynamics_and_limits(
     print(f"[INFO] Applied passive joint dynamics and joint torque limits to {applied_count} movable joints.")
 
 
-# Add position actuators in the canonical policy action order.
+# Add position actuators in explicit deterministic order.
 def add_position_actuators(
     robot_mjcf_path: Path,
     cleaned_urdf_path: Path,
@@ -973,22 +1273,28 @@ def add_position_actuators(
 
         actuator_ctrlrange = resolve_actuator_ctrlrange(joint_name, limits, config)
         if actuator_ctrlrange is not None:
-            # ctrlrange limits the commanded target of this actuator.
             position_element.set("ctrlrange", format_xml_range(actuator_ctrlrange))
             position_element.set("ctrllimited", "true")
 
         actuator_forcerange = resolve_actuator_forcerange(limits, config)
         validate_range(joint_name, "resolved actuator_forcerange", actuator_forcerange, allow_equal=True)
-
-        # forcerange limits only this generated actuator's output force/torque.
         position_element.set("forcerange", format_xml_range(actuator_forcerange))
         position_element.set("forcelimited", "true")
 
     write_xml(tree, robot_mjcf_path)
 
-    print("[INFO] Generated actuator/action order:")
-    for action_index, actuator_name in enumerate(get_canonical_actuator_names()):
-        print(f"  action[{action_index}] -> {actuator_name}")
+    print("[INFO] Generated actuator order:")
+    for actuator_index, actuator_name in enumerate(get_expected_actuator_names()):
+        print(f"  actuator[{actuator_index}] -> {actuator_name}")
+
+    print("[INFO] Canonical arm actuator order (policy-critical):")
+    for action_index, actuator_name in enumerate(get_canonical_arm_actuator_names()):
+        print(f"  arm_action[{action_index}] -> {actuator_name}")
+
+    if ADD_GENERATED_GRIPPER:
+        print("[INFO] Auxiliary gripper actuators:")
+        for actuator_name in get_expected_actuator_names()[len(CANONICAL_ARM_JOINT_NAMES) :]:
+            print(f"  {actuator_name}")
 
 
 # Ensure primitive fitting to mesh assets uses an explicit compiler policy.
@@ -1220,9 +1526,10 @@ def get_mujoco_id_or_raise(model: mujoco.MjModel, object_type: mujoco.mjtObj, ob
     return object_id
 
 
-# Check the compiled actuator vector against the policy action contract.
+# Check the compiled actuator vector against the explicit actuator contract.
 def assert_compiled_action_interface(model: mujoco.MjModel) -> None:
-    expected_actuator_names = get_canonical_actuator_names()
+    expected_movable_joint_names = get_expected_movable_joint_names()
+    expected_actuator_names = get_expected_actuator_names()
 
     if model.nu != len(expected_actuator_names):
         raise RuntimeError(
@@ -1235,19 +1542,19 @@ def assert_compiled_action_interface(model: mujoco.MjModel) -> None:
 
     if tuple(actual_actuator_names) != expected_actuator_names:
         raise RuntimeError(
-            "Compiled actuator order does not match the canonical policy action order.\n"
+            "Compiled actuator order does not match the expected explicit actuator order.\n"
             f"Expected: {list(expected_actuator_names)}\n"
             f"Actual:   {actual_actuator_names}"
         )
 
-    for actuator_id, expected_joint_name in enumerate(CANONICAL_MOVABLE_JOINT_NAMES):
+    for actuator_id, expected_joint_name in enumerate(expected_movable_joint_names):
         expected_actuator_name = expected_actuator_names[actuator_id]
         expected_actuator_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_ACTUATOR, expected_actuator_name)
         expected_joint_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_JOINT, expected_joint_name)
 
         if expected_actuator_id != actuator_id:
             raise RuntimeError(
-                f"Actuator {expected_actuator_name!r} exists, but not at the canonical index.\n"
+                f"Actuator {expected_actuator_name!r} exists, but not at the expected index.\n"
                 f"Expected index: {actuator_id}\n"
                 f"Actual index:   {expected_actuator_id}"
             )
@@ -1267,13 +1574,30 @@ def assert_compiled_action_interface(model: mujoco.MjModel) -> None:
                 f"Actual joint:   {actual_joint_name!r} id={actual_joint_id}"
             )
 
-    print("[INFO] Compiled action interface:")
-    for action_index, expected_joint_name in enumerate(CANONICAL_MOVABLE_JOINT_NAMES):
-        actuator_name = expected_actuator_names[action_index]
+    print("[INFO] Compiled actuator interface:")
+    for actuator_index, expected_joint_name in enumerate(expected_movable_joint_names):
+        actuator_name = expected_actuator_names[actuator_index]
         joint_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_JOINT, expected_joint_name)
         qpos_address = int(model.jnt_qposadr[joint_id])
         qvel_address = int(model.jnt_dofadr[joint_id])
-        print(f"  action[{action_index}] -> {actuator_name} -> {expected_joint_name} (qpos[{qpos_address}], qvel[{qvel_address}])")
+        print(f"  actuator[{actuator_index}] -> {actuator_name} -> {expected_joint_name} (qpos[{qpos_address}], qvel[{qvel_address}])")
+
+    print("[INFO] Canonical arm actuator interface:")
+    for arm_action_index, expected_joint_name in enumerate(CANONICAL_ARM_JOINT_NAMES):
+        actuator_name = get_canonical_arm_actuator_names()[arm_action_index]
+        joint_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_JOINT, expected_joint_name)
+        qpos_address = int(model.jnt_qposadr[joint_id])
+        qvel_address = int(model.jnt_dofadr[joint_id])
+        print(f"  arm_action[{arm_action_index}] -> {actuator_name} -> {expected_joint_name} (qpos[{qpos_address}], qvel[{qvel_address}])")
+
+    if ADD_GENERATED_GRIPPER:
+        print("[INFO] Auxiliary gripper actuator interface:")
+        for actuator_index, expected_joint_name in enumerate(GENERATED_GRIPPER_MOVABLE_JOINT_NAMES, start=len(CANONICAL_ARM_JOINT_NAMES)):
+            actuator_name = expected_actuator_names[actuator_index]
+            joint_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_JOINT, expected_joint_name)
+            qpos_address = int(model.jnt_qposadr[joint_id])
+            qvel_address = int(model.jnt_dofadr[joint_id])
+            print(f"  aux_actuator[{actuator_index}] -> {actuator_name} -> {expected_joint_name} (qpos[{qpos_address}], qvel[{qvel_address}])")
 
 
 # Match the compiled model's actual contact bitmask state.
@@ -1381,7 +1705,7 @@ def print_compiled_body_collision_coverage(
 
     print("[INFO] Compiled body collision coverage:")
     print("  Bodies are listed here if they own no collidable geom directly.")
-    print("  Empty transform/helper bodies may be intentional, but unexpected tool bodies are not.")
+    print("  Empty transform/helper bodies may be intentional, but unexpected gripper bodies are not.")
     print(f"  non-world bodies:                       {max(model.nbody - 1, 0)}")
     print(f"  bodies without direct collidable geoms: {len(bodies_without_direct_collision)}")
 
@@ -2010,12 +2334,28 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--tool-collision-fitscale must be positive.")
 
 
+def get_generated_gripper_contact_excludes() -> list[tuple[str, str]]:
+    if not ADD_GENERATED_GRIPPER:
+        return []
+
+    # Exclude known internal assembly contacts inside the generated gripper.
+    return [
+        (GRIPPER_PARENT_LINK_NAME, GRIPPER_BODY_LINK_NAME),
+        (GRIPPER_PARENT_LINK_NAME, GRIPPER_LEFT_FINGER_LINK_NAME),
+        (GRIPPER_PARENT_LINK_NAME, GRIPPER_RIGHT_FINGER_LINK_NAME),
+        (GRIPPER_BODY_LINK_NAME, GRIPPER_LEFT_FINGER_LINK_NAME),
+        (GRIPPER_BODY_LINK_NAME, GRIPPER_RIGHT_FINGER_LINK_NAME),
+    ]
+
+
 # Combine default and user-requested contact excludes.
 def get_requested_contact_excludes(args: argparse.Namespace) -> list[tuple[str, str]]:
     contact_excludes: list[tuple[str, str]] = []
 
     if not args.skip_default_contact_excludes:
         contact_excludes.extend(DEFAULT_CONTACT_EXCLUDES)
+
+    contact_excludes.extend(get_generated_gripper_contact_excludes())
 
     for body1, body2 in args.contact_exclude:
         contact_excludes.append((body1, body2))
@@ -2026,6 +2366,13 @@ def get_requested_contact_excludes(args: argparse.Namespace) -> list[tuple[str, 
 def main() -> int:
     args = parse_args()
     validate_args(args)
+
+    if args.fuse_static_bodies and ADD_GENERATED_GRIPPER:
+        print(
+            "[WARN] --fuse-static-bodies was requested while the generated gripper attachment is enabled. "
+            "The fixed gripper body may be fused into its parent, which can invalidate body-level "
+            "contact excludes and body collision coverage diagnostics."
+        )
 
     xacro_file_path = args.xacro_file.expanduser().resolve()
     if not xacro_file_path.is_file():
@@ -2070,11 +2417,11 @@ def main() -> int:
 
     print("Finished rewriting mesh paths.")
 
-    name_collision_mesh_geoms(
+    name_collidable_geoms(
         robot_mjcf_path=robot_mjcf_path,
     )
 
-    print("Finished naming collision mesh geoms.")
+    print("Finished naming collidable geoms.")
 
     manual_tool_collision_override_applied = apply_manual_tool_collision_override_if_needed(
         robot_mjcf_path=robot_mjcf_path,
