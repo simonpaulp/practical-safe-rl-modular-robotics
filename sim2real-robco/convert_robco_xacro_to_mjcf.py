@@ -60,26 +60,21 @@ GENERATED_URDF_RELATIVE_MESH_PREFIX = "generated://"
 GRIPPER_BODY_VISUAL_MESH_FILENAME = f"{GENERATED_URDF_RELATIVE_MESH_PREFIX}gripper-body-without-fingers-simplified.stl"
 GRIPPER_FINGER_VISUAL_MESH_FILENAME = f"{GENERATED_URDF_RELATIVE_MESH_PREFIX}gripper-finger.stl"
 
-# Assumed gripper mount/frame convention:
-# - The generated gripper link frame is the mounting frame attached to the tool.
-# - The simplified body box extends forward along +Z from that mount.
-# - The provided visual meshes are assumed to already use the intended local
-#   link frames. If the imported visuals are offset or mirrored, adjust the
-#   GRIPPER_*_VISUAL_ORIGIN_* and finger-joint pose constants below.
-GRIPPER_MOUNT_TO_TOOL_XYZ = (0.0, 0.0, 0.0)
+# Transform from tool frame to gripper frame (needed because flange attachment point on top of "tool" does not have a frame)
+GRIPPER_MOUNT_TO_TOOL_XYZ = (0.0, 0.0, 0.078)
 GRIPPER_MOUNT_TO_TOOL_RPY = (0.0, 0.0, 0.0)
 
 GRIPPER_BODY_VISUAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
 GRIPPER_BODY_VISUAL_ORIGIN_RPY = (0.0, 0.0, 0.0)
 
 # Approximate the gripper body inertia with a box and total mass 0.25 kg.
-#   X = thickness = first value in GRIPPER_BODY_APPROX_BOX_SIZE_XYZ
-#   Y = width     = second value in GRIPPER_BODY_APPROX_BOX_SIZE_XYZ
-#   Z = length    = third value in GRIPPER_BODY_APPROX_BOX_SIZE_XYZ
+#   X = thickness = first value in GRIPPER_BODY_COLLISION_BOX_SIZE_XYZ
+#   Y = width     = second value in GRIPPER_BODY_COLLISION_BOX_SIZE_XYZ
+#   Z = length    = third value in GRIPPER_BODY_COLLISION_BOX_SIZE_XYZ
 # Box center is halfway forward from the mounting face.
-GRIPPER_BODY_APPROX_BOX_SIZE_XYZ = (0.032, 0.056, 0.070)
-GRIPPER_BODY_APPROX_BOX_CENTER_XYZ = (0.0, 0.0, 0.035)
-GRIPPER_BODY_APPROX_BOX_RPY = (0.0, 0.0, 0.0)
+GRIPPER_BODY_COLLISION_BOX_SIZE_XYZ = (0.032, 0.056, 0.070)
+GRIPPER_BODY_COLLISION_ORIGIN_XYZ = (0.0, 0.0, 0.035)
+GRIPPER_BODY_COLLISION_ORIGIN_RPY = (0.0, 0.0, 0.0)
 GRIPPER_BODY_APPROX_MASS = 0.25
 
 # Two independent slide joints are easier to model, while a higher-level wrapper
@@ -370,7 +365,7 @@ def assert_urdf_name_available(robot_element: ElementTree.Element, tag_name: str
 def build_generated_gripper_fragment_xml() -> str:
     body_ixx, body_iyy, body_izz = get_box_inertia_diagonal(
         mass=GRIPPER_BODY_APPROX_MASS,
-        box_size_xyz=GRIPPER_BODY_APPROX_BOX_SIZE_XYZ,
+        box_size_xyz=GRIPPER_BODY_COLLISION_BOX_SIZE_XYZ,
     )
     finger_ixx, finger_iyy, finger_izz = get_box_inertia_diagonal(
         mass=GRIPPER_FINGER_PLACEHOLDER_MASS,
@@ -389,13 +384,13 @@ def build_generated_gripper_fragment_xml() -> str:
     </geometry>
   </visual>
   <collision>
-    <origin xyz="{format_xml_vector(GRIPPER_BODY_APPROX_BOX_CENTER_XYZ)}" rpy="{format_xml_vector(GRIPPER_BODY_APPROX_BOX_RPY)}"/>
+    <origin xyz="{format_xml_vector(GRIPPER_BODY_COLLISION_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_BODY_COLLISION_ORIGIN_RPY)}"/>
     <geometry>
-      <box size="{format_xml_vector(GRIPPER_BODY_APPROX_BOX_SIZE_XYZ)}"/>
+      <box size="{format_xml_vector(GRIPPER_BODY_COLLISION_BOX_SIZE_XYZ)}"/>
     </geometry>
   </collision>
   <inertial>
-    <origin xyz="{format_xml_vector(GRIPPER_BODY_APPROX_BOX_CENTER_XYZ)}" rpy="0 0 0"/>
+    <origin xyz="{format_xml_vector(GRIPPER_BODY_COLLISION_ORIGIN_XYZ)}" rpy="0 0 0"/>
     <mass value="{format_xml_float(GRIPPER_BODY_APPROX_MASS)}"/>
     <inertia
       ixx="{format_xml_float(body_ixx)}"
