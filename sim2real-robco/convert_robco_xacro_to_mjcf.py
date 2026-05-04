@@ -23,7 +23,7 @@ from mujoco import mjx
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
 DEFAULT_CONTACT_EXCLUDES = [("joint0", "joint0_distal")]
 
-# This is the action contract for the arm part of the generated model.
+# This is the action joint order for the arm part of the generated model.
 # The six robot joints must stay explicit and ordered even if we later add
 # auxiliary joints such as gripper fingers.
 CANONICAL_ARM_JOINT_NAMES: tuple[str, ...] = (
@@ -35,7 +35,6 @@ CANONICAL_ARM_JOINT_NAMES: tuple[str, ...] = (
     "joint5_joint",
 )
 
-# Generated gripper attachment configuration.
 ADD_GENERATED_GRIPPER = True
 
 GRIPPER_PARENT_LINK_NAME = "tool"
@@ -96,6 +95,25 @@ GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
 GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_RPY = (0.0, 1.57, 0.0)
 GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
 GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_RPY = (0.0, 1.57, 0.0)
+
+# Touch sensors are MuJoCo-specific, so they are added after URDF import as
+# visible box sites attached to each finger body. These sizes are MuJoCo site
+# half-extents. Tune the positions/orientations to cover the flat rectangular
+# finger-pad contact area, not necessarily the whole finger mesh.
+GRIPPER_LEFT_FINGER_TOUCH_SITE_NAME = "gripper_left_finger_touch_site"
+GRIPPER_RIGHT_FINGER_TOUCH_SITE_NAME = "gripper_right_finger_touch_site"
+GRIPPER_LEFT_FINGER_TOUCH_SENSOR_NAME = "gripper_left_finger_touch"
+GRIPPER_RIGHT_FINGER_TOUCH_SENSOR_NAME = "gripper_right_finger_touch"
+
+GRIPPER_LEFT_FINGER_TOUCH_SITE_POS_XYZ = (-0.001, 0.02, 0.08)
+GRIPPER_LEFT_FINGER_TOUCH_SITE_RPY = (0.0, 0.0, 1.57)
+GRIPPER_RIGHT_FINGER_TOUCH_SITE_POS_XYZ = (-0.002, 0.02, 0.08)
+GRIPPER_RIGHT_FINGER_TOUCH_SITE_RPY = (0.0, 0.0, 1.57)
+
+GRIPPER_FINGER_TOUCH_SITE_SIZE_XYZ = (0.0025, 0.010, 0.025)
+GRIPPER_FINGER_TOUCH_SITE_RGBA = "0 1 0 0.35"
+
+HOME_KEYFRAME_NAME = "home"
 
 # The sliding finger links still need small non-zero inertials so MuJoCo can
 # simulate them as dynamic slide-joint bodies, but these placeholder masses are
@@ -159,6 +177,17 @@ class JointControlConfig:
     joint_frictionloss: float
     joint_armature: float
     joint_actuatorfrcrange: tuple[float, float] | None
+
+
+@dataclass(frozen=True)
+class TouchSensorConfig:
+    body_name: str
+    site_name: str
+    sensor_name: str
+    site_pos_xyz: tuple[float, float, float]
+    site_rpy: tuple[float, float, float]
+    site_size_xyz: tuple[float, float, float]
+    site_rgba: str
 
 
 MANUAL_TOOL_COLLISION_OVERRIDES = [
@@ -260,6 +289,32 @@ def get_expected_actuator_names() -> tuple[str, ...]:
     return tuple(f"{joint_name}_position" for joint_name in get_expected_movable_joint_names())
 
 
+def get_gripper_touch_sensor_configs() -> tuple[TouchSensorConfig, ...]:
+    if not ADD_GENERATED_GRIPPER:
+        return ()
+
+    return (
+        TouchSensorConfig(
+            body_name=GRIPPER_LEFT_FINGER_LINK_NAME,
+            site_name=GRIPPER_LEFT_FINGER_TOUCH_SITE_NAME,
+            sensor_name=GRIPPER_LEFT_FINGER_TOUCH_SENSOR_NAME,
+            site_pos_xyz=GRIPPER_LEFT_FINGER_TOUCH_SITE_POS_XYZ,
+            site_rpy=GRIPPER_LEFT_FINGER_TOUCH_SITE_RPY,
+            site_size_xyz=GRIPPER_FINGER_TOUCH_SITE_SIZE_XYZ,
+            site_rgba=GRIPPER_FINGER_TOUCH_SITE_RGBA,
+        ),
+        TouchSensorConfig(
+            body_name=GRIPPER_RIGHT_FINGER_LINK_NAME,
+            site_name=GRIPPER_RIGHT_FINGER_TOUCH_SITE_NAME,
+            sensor_name=GRIPPER_RIGHT_FINGER_TOUCH_SENSOR_NAME,
+            site_pos_xyz=GRIPPER_RIGHT_FINGER_TOUCH_SITE_POS_XYZ,
+            site_rpy=GRIPPER_RIGHT_FINGER_TOUCH_SITE_RPY,
+            site_size_xyz=GRIPPER_FINGER_TOUCH_SITE_SIZE_XYZ,
+            site_rgba=GRIPPER_FINGER_TOUCH_SITE_RGBA,
+        ),
+    )
+
+
 # Fail loudly when the xacro no longer matches the explicit movable-joint contract.
 def get_ordered_movable_joint_names(joint_limits: dict[str, dict[str, float | None]]) -> list[str]:
     available_joint_names = set(joint_limits)
@@ -323,6 +378,36 @@ def format_xml_range(value_range: tuple[float, float]) -> str:
 
 def format_xml_vector(values: tuple[float, ...]) -> str:
     return " ".join(format_xml_float(value) for value in values)
+
+
+def rpy_to_quat_wxyz(rpy: tuple[float, float, float]) -> tuple[float, float, float, float]:
+    roll, pitch, yaw = rpy
+
+    half_roll = roll * 0.5
+    half_pitch = pitch * 0.5
+    half_yaw = yaw * 0.5
+
+    cr = math.cos(half_roll)
+    sr = math.sin(half_roll)
+    cp = math.cos(half_pitch)
+    sp = math.sin(half_pitch)
+    cy = math.cos(half_yaw)
+    sy = math.sin(half_yaw)
+
+    w = cr * cp * cy + sr * sp * sy
+    x = sr * cp * cy - cr * sp * sy
+    y = cr * sp * cy + sr * cp * sy
+    z = cr * cp * sy - sr * sp * cy
+
+    norm = math.sqrt(w * w + x * x + y * y + z * z)
+    if norm <= 0.0:
+        raise ValueError(f"Could not normalize quaternion from rpy={rpy}")
+
+    return w / norm, x / norm, y / norm, z / norm
+
+
+def format_xml_quat_from_rpy(rpy: tuple[float, float, float]) -> str:
+    return format_xml_vector(rpy_to_quat_wxyz(rpy))
 
 
 def get_box_inertia_diagonal(
@@ -982,6 +1067,177 @@ def get_or_create_contact_element(mujoco_element: ElementTree.Element) -> Elemen
     return contact_element
 
 
+def get_or_create_sensor_element(mujoco_element: ElementTree.Element) -> ElementTree.Element:
+    existing_sensor_element = mujoco_element.find("sensor")
+    if existing_sensor_element is not None:
+        return existing_sensor_element
+
+    sensor_element = ElementTree.Element("sensor")
+    insert_index = len(mujoco_element)
+
+    for index, child_element in enumerate(list(mujoco_element)):
+        if child_element.tag == "keyframe":
+            insert_index = index
+            break
+
+    mujoco_element.insert(insert_index, sensor_element)
+    return sensor_element
+
+
+def get_or_create_keyframe_element(mujoco_element: ElementTree.Element) -> ElementTree.Element:
+    existing_keyframe_element = mujoco_element.find("keyframe")
+    if existing_keyframe_element is not None:
+        return existing_keyframe_element
+
+    keyframe_element = ElementTree.Element("keyframe")
+    mujoco_element.append(keyframe_element)
+    return keyframe_element
+
+
+def find_single_body_element(mujoco_element: ElementTree.Element, body_name: str) -> ElementTree.Element:
+    matching_body_elements = [body_element for body_element in mujoco_element.findall(".//body") if body_element.attrib.get("name") == body_name]
+
+    if not matching_body_elements:
+        raise RuntimeError(f"Could not find body {body_name!r} in MJCF.")
+
+    if len(matching_body_elements) > 1:
+        raise RuntimeError(f"Expected one body named {body_name!r}, found {len(matching_body_elements)}.")
+
+    return matching_body_elements[0]
+
+
+def get_direct_child_by_name(parent_element: ElementTree.Element, tag_name: str, element_name: str) -> ElementTree.Element | None:
+    for child_element in parent_element.findall(tag_name):
+        if child_element.attrib.get("name") == element_name:
+            return child_element
+    return None
+
+
+def ensure_unique_named_element_global(
+    mujoco_element: ElementTree.Element, tag_name: str, element_name: str, allowed_parent: ElementTree.Element | None
+) -> None:
+    for element in mujoco_element.findall(f".//{tag_name}"):
+        if element.attrib.get("name") != element_name:
+            continue
+
+        if allowed_parent is not None and element in list(allowed_parent):
+            continue
+
+        raise RuntimeError(f"Found existing <{tag_name}> named {element_name!r} outside the expected parent.")
+
+
+def set_site_attributes(site_element: ElementTree.Element, touch_sensor_config: TouchSensorConfig) -> None:
+    site_element.set("name", touch_sensor_config.site_name)
+    site_element.set("type", "box")
+    site_element.set("pos", format_xml_vector(touch_sensor_config.site_pos_xyz))
+    site_element.set("quat", format_xml_quat_from_rpy(touch_sensor_config.site_rpy))
+    site_element.set("size", format_xml_vector(touch_sensor_config.site_size_xyz))
+    site_element.set("rgba", touch_sensor_config.site_rgba)
+
+
+def add_or_update_touch_sensor(sensor_element: ElementTree.Element, touch_sensor_config: TouchSensorConfig) -> None:
+    matching_touch_elements = [
+        touch_element for touch_element in sensor_element.findall("touch") if touch_element.attrib.get("name") == touch_sensor_config.sensor_name
+    ]
+
+    if len(matching_touch_elements) > 1:
+        raise RuntimeError(f"Expected at most one touch sensor named {touch_sensor_config.sensor_name!r}, found {len(matching_touch_elements)}.")
+
+    if matching_touch_elements:
+        touch_element = matching_touch_elements[0]
+    else:
+        touch_element = ElementTree.SubElement(sensor_element, "touch")
+
+    touch_element.set("name", touch_sensor_config.sensor_name)
+    touch_element.set("site", touch_sensor_config.site_name)
+
+
+def add_gripper_touch_sites_and_sensors(robot_mjcf_path: Path) -> None:
+    touch_sensor_configs = get_gripper_touch_sensor_configs()
+    if not touch_sensor_configs:
+        print("[INFO] No generated gripper touch sensors configured.")
+        return
+
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    sensor_element = get_or_create_sensor_element(mujoco_element)
+
+    added_or_updated_sites = 0
+    added_or_updated_sensors = 0
+
+    for touch_sensor_config in touch_sensor_configs:
+        body_element = find_single_body_element(mujoco_element, touch_sensor_config.body_name)
+        ensure_unique_named_element_global(
+            mujoco_element=mujoco_element,
+            tag_name="site",
+            element_name=touch_sensor_config.site_name,
+            allowed_parent=body_element,
+        )
+
+        site_element = get_direct_child_by_name(body_element, "site", touch_sensor_config.site_name)
+        if site_element is None:
+            site_element = ElementTree.SubElement(body_element, "site")
+
+        set_site_attributes(site_element, touch_sensor_config)
+        add_or_update_touch_sensor(sensor_element, touch_sensor_config)
+
+        added_or_updated_sites += 1
+        added_or_updated_sensors += 1
+
+    write_xml(tree, robot_mjcf_path)
+
+    print(f"[INFO] Added/updated {added_or_updated_sites} gripper touch site(s).")
+    print(f"[INFO] Added/updated {added_or_updated_sensors} gripper touch sensor(s).")
+    print("[INFO] Gripper touch sites:")
+    for touch_sensor_config in touch_sensor_configs:
+        print(
+            f"  {touch_sensor_config.site_name} on body {touch_sensor_config.body_name}: "
+            f"pos={format_xml_vector(touch_sensor_config.site_pos_xyz)}, "
+            f"rpy={format_xml_vector(touch_sensor_config.site_rpy)}, "
+            f"size={format_xml_vector(touch_sensor_config.site_size_xyz)}"
+        )
+
+
+def add_home_keyframe(robot_mjcf_path: Path) -> None:
+    model = mujoco.MjModel.from_xml_path(str(robot_mjcf_path))
+
+    qpos = tuple(0.0 for _ in range(model.nq))
+    qvel = tuple(0.0 for _ in range(model.nv))
+    ctrl = tuple(0.0 for _ in range(model.nu))
+    act = tuple(0.0 for _ in range(model.na))
+
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    keyframe_element = get_or_create_keyframe_element(mujoco_element)
+
+    matching_key_elements = [key_element for key_element in keyframe_element.findall("key") if key_element.attrib.get("name") == HOME_KEYFRAME_NAME]
+
+    if len(matching_key_elements) > 1:
+        raise RuntimeError(f"Expected at most one keyframe named {HOME_KEYFRAME_NAME!r}, found {len(matching_key_elements)}.")
+
+    if matching_key_elements:
+        key_element = matching_key_elements[0]
+        for attribute_name in list(key_element.attrib):
+            if attribute_name != "name":
+                key_element.attrib.pop(attribute_name, None)
+    else:
+        key_element = ElementTree.SubElement(keyframe_element, "key")
+
+    key_element.set("name", HOME_KEYFRAME_NAME)
+    key_element.set("qpos", format_xml_vector(qpos))
+    key_element.set("qvel", format_xml_vector(qvel))
+    key_element.set("ctrl", format_xml_vector(ctrl))
+
+    if model.na > 0:
+        key_element.set("act", format_xml_vector(act))
+
+    write_xml(tree, robot_mjcf_path)
+
+    print(
+        f"[INFO] Added/updated keyframe {HOME_KEYFRAME_NAME!r}: nq={model.nq}, nv={model.nv}, nu={model.nu}, na={model.na}; all values set to zero."
+    )
+
+
 # Add explicit body-pair exclusions for known internal assembly contacts.
 def add_contact_excludes(
     robot_mjcf_path: Path,
@@ -1592,6 +1848,21 @@ def assert_compiled_action_interface(model: mujoco.MjModel) -> None:
             qpos_address = int(model.jnt_qposadr[joint_id])
             qvel_address = int(model.jnt_dofadr[joint_id])
             print(f"  aux_actuator[{actuator_index}] -> {actuator_name} -> {expected_joint_name} (qpos[{qpos_address}], qvel[{qvel_address}])")
+
+
+def print_compiled_sensor_audit(model: mujoco.MjModel) -> None:
+    if model.nsensor == 0:
+        print("[INFO] Compiled sensor audit: no sensors.")
+        return
+
+    print("[INFO] Compiled sensor audit:")
+    print(f"  total sensors: {model.nsensor}")
+
+    for sensor_id in range(model.nsensor):
+        sensor_name = get_mujoco_name(model, mujoco.mjtObj.mjOBJ_SENSOR, sensor_id)
+        sensor_dim = int(model.sensor_dim[sensor_id])
+        sensor_adr = int(model.sensor_adr[sensor_id])
+        print(f"  sensor[{sensor_id}] {sensor_name}: adr={sensor_adr}, dim={sensor_dim}")
 
 
 # Match the compiled model's actual contact bitmask state.
@@ -2469,6 +2740,18 @@ def main() -> int:
 
     print("Finished adding contact excludes.")
 
+    add_gripper_touch_sites_and_sensors(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding gripper touch sites and sensors.")
+
+    add_home_keyframe(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding home keyframe.")
+
     scene_xml_path = write_scene_xml(
         output_dir=output_dir,
         model_name=output_name,
@@ -2483,6 +2766,10 @@ def main() -> int:
     )
 
     print("Finished checking compiled action interface.")
+
+    print_compiled_sensor_audit(
+        model=compiled_scene_model,
+    )
 
     print_used_mesh_vertex_counts(
         model=compiled_scene_model,
