@@ -7,8 +7,9 @@ ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
 
-# RobCo package
+# external packages
 ros2_ws/src/robco_ros2
+ros2_ws/src/crisp_controllers
 
 # Gitdigest
 digest.txt
