@@ -96,6 +96,15 @@ GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_RPY = (0.0, 1.57, 0.0)
 GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
 GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_RPY = (0.0, 1.57, 0.0)
 
+# Represent each finger collision with a single simple body-frame box instead of
+# the visual mesh. These are full URDF box sizes, not MuJoCo half-extents.
+# The same body-frame box is used for both fingers; the left finger body is
+# already mirrored by its 180-degree z rotation, so a shared local box
+# definition remains mirrored correctly in world coordinates.
+GRIPPER_FINGER_COLLISION_BOX_SIZE_XYZ = (0.02, 0.010, 0.10)
+GRIPPER_FINGER_COLLISION_ORIGIN_XYZ = (-0.002, 0.022, 0.055)
+GRIPPER_FINGER_COLLISION_ORIGIN_RPY = (0.0, 0.0, 0.0)
+
 # Touch sensors are MuJoCo-specific, so they are added after URDF import as
 # visible box sites attached to each finger body. These sizes are MuJoCo site
 # half-extents. Tune the positions/orientations to cover the flat rectangular
@@ -118,9 +127,11 @@ HOME_KEYFRAME_NAME = "home"
 # The sliding finger links still need small non-zero inertials so MuJoCo can
 # simulate them as dynamic slide-joint bodies, but these placeholder masses are
 # kept negligible so they do not materially change the total payload mass.
+# Keep the placeholder inertia aligned with the single-box collision
+# approximation so the tiny finger mass is at least self-consistent.
 GRIPPER_FINGER_PLACEHOLDER_MASS = 1.0e-2
-GRIPPER_FINGER_PLACEHOLDER_BOX_SIZE_XYZ = (0.02, 0.02, 0.05)
-GRIPPER_FINGER_PLACEHOLDER_INERTIAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
+GRIPPER_FINGER_PLACEHOLDER_BOX_SIZE_XYZ = GRIPPER_FINGER_COLLISION_BOX_SIZE_XYZ
+GRIPPER_FINGER_PLACEHOLDER_INERTIAL_ORIGIN_XYZ = GRIPPER_FINGER_COLLISION_ORIGIN_XYZ
 
 # Only synthesize collisions for links that are intentionally simplified later.
 # Converting every visual-only link into collision would make decorative meshes
@@ -500,9 +511,9 @@ def build_generated_gripper_fragment_xml() -> str:
     </geometry>
   </visual>
   <collision>
-    <origin xyz="{format_xml_vector(GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_LEFT_FINGER_VISUAL_ORIGIN_RPY)}"/>
+    <origin xyz="{format_xml_vector(GRIPPER_FINGER_COLLISION_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_FINGER_COLLISION_ORIGIN_RPY)}"/>
     <geometry>
-      <mesh filename="{GRIPPER_FINGER_VISUAL_MESH_FILENAME}"/>
+      <box size="{format_xml_vector(GRIPPER_FINGER_COLLISION_BOX_SIZE_XYZ)}"/>
     </geometry>
   </collision>
   <inertial>
@@ -538,9 +549,9 @@ def build_generated_gripper_fragment_xml() -> str:
     </geometry>
   </visual>
   <collision>
-    <origin xyz="{format_xml_vector(GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_RIGHT_FINGER_VISUAL_ORIGIN_RPY)}"/>
+    <origin xyz="{format_xml_vector(GRIPPER_FINGER_COLLISION_ORIGIN_XYZ)}" rpy="{format_xml_vector(GRIPPER_FINGER_COLLISION_ORIGIN_RPY)}"/>
     <geometry>
-      <mesh filename="{GRIPPER_FINGER_VISUAL_MESH_FILENAME}"/>
+      <box size="{format_xml_vector(GRIPPER_FINGER_COLLISION_BOX_SIZE_XYZ)}"/>
     </geometry>
   </collision>
   <inertial>
@@ -2604,12 +2615,16 @@ def get_generated_gripper_contact_excludes() -> list[tuple[str, str]]:
         return []
 
     # Exclude known internal assembly contacts inside the generated gripper.
+    # Finger-finger contact is excluded intentionally because the generated
+    # fingers now use simplified box collisions and the desired closure limit is
+    # defined kinematically rather than by self-contact.
     return [
         (GRIPPER_PARENT_LINK_NAME, GRIPPER_BODY_LINK_NAME),
         (GRIPPER_PARENT_LINK_NAME, GRIPPER_LEFT_FINGER_LINK_NAME),
         (GRIPPER_PARENT_LINK_NAME, GRIPPER_RIGHT_FINGER_LINK_NAME),
         (GRIPPER_BODY_LINK_NAME, GRIPPER_LEFT_FINGER_LINK_NAME),
         (GRIPPER_BODY_LINK_NAME, GRIPPER_RIGHT_FINGER_LINK_NAME),
+        (GRIPPER_LEFT_FINGER_LINK_NAME, GRIPPER_RIGHT_FINGER_LINK_NAME),
     ]
 
 
