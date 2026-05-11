@@ -32,7 +32,12 @@ mkdir -p ${SCRIPT_DIR}/ros2_ws/src && cd ${SCRIPT_DIR}/ros2_ws/src
 git clone https://gitlab.com/robco-public/ros/robco_ros2 || true
 # Change commit here to update
 cd robco_ros2 && git checkout ff95fb79023b620f943b1b7bd4711ce34ff8e752
+cd ${SCRIPT_DIR}/ros2_ws/src
+
+git clone https://github.com/utiasDSL/crisp_controllers.git crisp_controllers || true
+rm -f crisp_controllers/COLCON_IGNORE
 cd ${SCRIPT_DIR}/ros2_ws
+
 set +x
 source /opt/ros/jazzy/setup.bash
 set -x
@@ -64,7 +69,17 @@ COLCON_ARGS=(
 
 cd ${SCRIPT_DIR}/ros2_ws
 echo "Starting ros ws build"
+
+# build CRISP first with 1 worker to prevent OOM
+colcon build --packages-select crisp_controllers \
+    "${COLCON_ARGS[@]}" \
+    --parallel-workers 1
+
+# then build rest
 colcon build "${COLCON_ARGS[@]}"
+
+# prevent rebuild of CRISP
+touch ${SCRIPT_DIR}/ros2_ws/src/crisp_controllers/COLCON_IGNORE
 echo "Merging compile_commands.json files for IntelliSense..." # colcon produces a separate compile_commands.json for each package
 jq -s 'add' ${SCRIPT_DIR}/ros2_ws/build/*/compile_commands.json > ${SCRIPT_DIR}/ros2_ws/build/compile_commands.json
 
