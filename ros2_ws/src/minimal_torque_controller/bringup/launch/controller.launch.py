@@ -77,17 +77,29 @@ def generate_launch_description():
         arguments=["joint_state_broadcaster"],
     )
 
-    torque_controller_spawner = Node(
+    pose_broadcaster_spawner = Node(
         package="controller_manager",
         executable="spawner",
-        arguments=["torque_controller"],
+        arguments=["pose_broadcaster"],
+    ) 
+
+    twist_broadcaster_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["twist_broadcaster"],
+    ) 
+
+    joint_controller_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["joint_controller"],
     )
 
     # Delay start of joint_state_broadcaster after `robot_controller`
     # This is a workaround that is simply copied from RobCo example.
     delay_joint_state_broadcaster_after_robot_controller_spawner = RegisterEventHandler(
         event_handler=OnProcessExit(
-            target_action=torque_controller_spawner,
+            target_action=joint_controller_spawner,
             on_exit=[joint_state_broadcaster_spawner],
         )
     )
@@ -95,7 +107,9 @@ def generate_launch_description():
     nodes = [
         control_node,
         robot_state_pub_node,
-        torque_controller_spawner,
+        pose_broadcaster_spawner,
+        twist_broadcaster_spawner,
+        joint_controller_spawner,
         delay_joint_state_broadcaster_after_robot_controller_spawner,
     ]
 
