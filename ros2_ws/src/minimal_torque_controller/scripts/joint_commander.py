@@ -21,7 +21,7 @@ class JointCommander(Node):
         super().__init__('joint_commander')
         self.pub = self.create_publisher(JointState, '/target_joint', 10)
         self.joint_positions = [0.0] * 6
-        self.create_timer(0.01, self.timer_cb)  # 100 Hz
+        self.create_timer(0.1, self.timer_cb)  # 100 Hz
 
     def timer_cb(self):
         msg = JointState()
