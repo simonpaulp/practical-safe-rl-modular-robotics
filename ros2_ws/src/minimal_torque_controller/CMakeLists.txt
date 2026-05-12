@@ -12,7 +12,7 @@ install(DIRECTORY bringup description
   DESTINATION share/${PROJECT_NAME}/
 )
 
-install(PROGRAMS scripts/torque_commander.py
+install(PROGRAMS scripts/joint_commander.py
   DESTINATION lib/${PROJECT_NAME}/
 )
 

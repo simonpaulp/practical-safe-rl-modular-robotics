@@ -2,61 +2,68 @@
 
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Float64MultiArray
+from sensor_msgs.msg import JointState
 import tkinter as tk
 from threading import Thread
+import math  # Added for unit conversion
 
-class TorqueCommander(Node):
+JOINT_NAMES = [
+    'joint0_joint',
+    'joint1_joint',
+    'joint2_joint',
+    'joint3_joint',
+    'joint4_joint',
+    'joint5_joint',
+]
+
+class JointCommander(Node):
     def __init__(self):
-        super().__init__('torque_commander')
-        self.pub = self.create_publisher(
-            Float64MultiArray, '/torque_controller/commands', 10)
-        
-        # Internal state for the 6 joints
-        self.torques = [0.0] * 6
+        super().__init__('joint_commander')
+        self.pub = self.create_publisher(JointState, '/target_joint', 10)
+        self.joint_positions = [0.0] * 6
         self.create_timer(0.01, self.timer_cb)  # 100 Hz
 
     def timer_cb(self):
-        msg = Float64MultiArray()
-        msg.data = self.torques
+        msg = JointState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.name = JOINT_NAMES
+        msg.position = self.joint_positions
         self.pub.publish(msg)
 
 def main():
     rclpy.init()
-    node = TorqueCommander()
+    node = JointCommander()
 
-    # Run ROS 2 spin in a separate thread
     thread = Thread(target=rclpy.spin, args=(node,), daemon=True)
     thread.start()
 
-    # --- UI Setup ---
     root = tk.Tk()
-    root.title("Torque Controller")
+    root.title("Joint Controller")
     root.geometry("400x500")
 
     sliders = []
 
-    def update_torque(val, idx):
-        node.torques[idx] = float(val)
+    def update_joint(val, idx):
+        # Convert UI input (degrees) to ROS standard (radians)
+        node.joint_positions[idx] = math.radians(float(val))
 
-    # Create 6 sliders
     for i in range(6):
         frame = tk.Frame(root)
         frame.pack(pady=5, fill='x', padx=20)
-        
+
         lbl = tk.Label(frame, text=f"Joint {i+1}:", width=8)
         lbl.pack(side='left')
-        
+
+        # Updated range to -270 to 270 degrees
         slider = tk.Scale(
-            frame, from_=-10, to=10, resolution=0.1, 
+            frame, from_=-270, to=270, resolution=1.0,
             orient='horizontal', length=250,
-            command=lambda val, i=i: update_torque(val, i)
+            command=lambda val, i=i: update_joint(val, i)
         )
         slider.set(0.0)
         slider.pack(side='right')
         sliders.append(slider)
 
-    # Reset Button
     def reset_all():
         for s in sliders:
             s.set(0.0)
@@ -67,7 +74,6 @@ def main():
     try:
         root.mainloop()
     finally:
-        # Cleanup
         node.destroy_node()
         rclpy.shutdown()
 
