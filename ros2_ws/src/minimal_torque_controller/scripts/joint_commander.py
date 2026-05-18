@@ -5,7 +5,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import JointState
 import tkinter as tk
 from threading import Thread
-import math  # Added for unit conversion
+import math
 
 JOINT_NAMES = [
     'joint0_joint',
