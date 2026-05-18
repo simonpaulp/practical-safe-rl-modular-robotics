@@ -12,7 +12,9 @@ install(DIRECTORY bringup description
   DESTINATION share/${PROJECT_NAME}/
 )
 
-install(PROGRAMS scripts/joint_commander.py
+install(PROGRAMS
+  scripts/joint_commander.py
+  scripts/step_test.py
   DESTINATION lib/${PROJECT_NAME}/
 )
 
