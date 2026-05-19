@@ -54,7 +54,7 @@ def generate_launch_description():
             FindPackageShare("minimal_torque_controller"),
             "bringup",
             "config",
-            "controller.yaml",
+            "controllers.yaml",
         ]
     )
 
@@ -89,17 +89,23 @@ def generate_launch_description():
         arguments=["twist_broadcaster"],
     ) 
 
-    joint_controller_spawner = Node(
+    crisp_controller_spawner = Node(
         package="controller_manager",
         executable="spawner",
-        arguments=["joint_controller"],
+        arguments=["crisp_controller"],
+    )
+
+    baseline_controller_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["baseline_controller", "--inactive"],
     )
 
     # Delay start of joint_state_broadcaster after `robot_controller`
     # This is a workaround that is simply copied from RobCo example.
     delay_joint_state_broadcaster_after_robot_controller_spawner = RegisterEventHandler(
         event_handler=OnProcessExit(
-            target_action=joint_controller_spawner,
+            target_action=crisp_controller_spawner,
             on_exit=[joint_state_broadcaster_spawner],
         )
     )
@@ -109,7 +115,8 @@ def generate_launch_description():
         robot_state_pub_node,
         pose_broadcaster_spawner,
         twist_broadcaster_spawner,
-        joint_controller_spawner,
+        crisp_controller_spawner,
+        baseline_controller_spawner,
         delay_joint_state_broadcaster_after_robot_controller_spawner,
     ]
 
