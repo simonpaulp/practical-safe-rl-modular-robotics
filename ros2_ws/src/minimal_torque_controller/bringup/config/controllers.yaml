@@ -46,32 +46,32 @@ twist_broadcaster:
     base_frame: joint0
     publish_frequency: 50.0
   
-  baseline_controller:
-    ros__parameters:
-      joints:
-        - joint0_joint
-        - joint1_joint
-        - joint2_joint
-        - joint3_joint
-        - joint4_joint
-        - joint5_joint
+baseline_controller:
+  ros__parameters:
+    joints:
+      - joint0_joint
+      - joint1_joint
+      - joint2_joint
+      - joint3_joint
+      - joint4_joint
+      - joint5_joint
 
-      command_interfaces:
-        - position
-        - velocity
-        - acceleration
+    command_interfaces:
+      - position
+      - velocity
+      - acceleration
 
-      state_interfaces:
-        - position
-        - velocity
+    state_interfaces:
+      - position
+      - velocity
 
-      gains:
-        joint0_joint: { p: 100.0, d: 0.0, i: 10.0 }
-        joint1_joint: { p: 100.0, d: 0.0, i: 10.0 }
-        joint2_joint: { p: 100.0, d: 0.0, i: 10.0 }
-        joint3_joint: { p: 100.0, d: 0.0, i: 10.0 }
-        joint4_joint: { p: 100.0, d: 0.0, i: 10.0 }
-        joint5_joint: { p: 100.0, d: 0.0, i: 10.0 }
+    gains:
+      joint0_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint1_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint2_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint3_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint4_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint5_joint: { p: 100.0, d: 0.0, i: 10.0 }
 
 crisp_controller:
   ros__parameters:
