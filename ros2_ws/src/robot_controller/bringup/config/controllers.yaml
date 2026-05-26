@@ -100,23 +100,23 @@ crisp_controller:
       k_rot_z: 0.0
 
     nullspace:
-      # default values
-      stiffness: 50.0
-      damping: 25.0
+      stiffness: 5.0
+      # use automatic calculation of damping
+      damping: 0.0
       regularization: 1.0e-6
       # no nullspace projection to control joints directly
       projector_type: none
       # max torque applied in nullspace in Nm
-      max_tau: 30.0
+      max_tau: 20.0
 
-      # to be tuned manually
-      weight:
-          joint0_joint.value: 4.0
-          joint1_joint.value: 2.0
-          joint2_joint.value: 1.0
-          joint3_joint.value: 1.0
-          joint4_joint.value: 1.0
-          joint5_joint.value: 1.0
+      # effective stiffness per joint
+      weights:
+          joint0_joint.value: 12.0
+          joint1_joint.value: 12.0
+          joint2_joint.value: 4.0
+          joint3_joint.value: 4.0
+          joint4_joint.value: 4.0
+          joint5_joint.value: 2.0
 
     # noise added to torques
     noise:
@@ -141,16 +141,16 @@ crisp_controller:
     # Exponential Moving Average (EMA) smoothing
     # filled with default values
     filter:
-      output_torque: 0.85
+      output_torque: 0.8
 
       # joint position
-      q: 0.7
+      q: 0.5
       
       # joint velocities
-      dq: 0.7
+      dq: 0.3
 
       # nullspace reference tracking
-      q_ref: 0.5
+      q_ref: 0.012
 
     limit_error: true
     limit_torques: true
