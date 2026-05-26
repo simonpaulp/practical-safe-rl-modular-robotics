@@ -101,11 +101,14 @@ crisp_controller:
 
     nullspace:
       stiffness: 5.0
+      regularization: 1.0e-6
+
       # use automatic calculation of damping
       damping: 0.0
-      regularization: 1.0e-6
+
       # no nullspace projection to control joints directly
       projector_type: none
+
       # max torque applied in nullspace in Nm
       max_tau: 20.0
 
