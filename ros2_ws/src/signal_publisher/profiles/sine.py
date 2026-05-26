@@ -1,5 +1,5 @@
 import math
-from signal_profile import SignalProfile
+from .signal_profile import SignalProfile
 
 
 class SineProfile(SignalProfile):

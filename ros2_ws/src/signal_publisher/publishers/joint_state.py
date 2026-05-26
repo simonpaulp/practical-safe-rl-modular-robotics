@@ -1,7 +1,7 @@
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 
-from signal_publisher import SignalPublisher
+from .signal_publisher import SignalPublisher
 
 
 class JointStatePublisher(SignalPublisher):

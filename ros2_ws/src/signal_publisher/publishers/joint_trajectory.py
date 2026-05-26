@@ -2,7 +2,7 @@ from rclpy.node import Node
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from builtin_interfaces.msg import Duration
 
-from signal_publisher import SignalPublisher
+from .signal_publisher import SignalPublisher
 
 
 class JointTrajectoryPublisher(SignalPublisher):

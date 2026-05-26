@@ -1,4 +1,4 @@
-from signal_profile import SignalProfile
+from .signal_profile import SignalProfile
 
 
 class StepProfile(SignalProfile):
