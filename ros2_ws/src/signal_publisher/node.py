@@ -2,6 +2,7 @@
 import math
 import rclpy
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 
 from profiles import PROFILE_REGISTRY
 from publishers import PUBLISHER_REGISTRY
@@ -57,7 +58,7 @@ class SignalPublisherNode(Node):
     def _require(self, name: str):
         """reads a declared parameter and raises if it was never set via YAML"""
         param = self.get_parameter(name)
-        if (param.type_ == rclpy.parameter.Parameter.Type.NOT_SET):
+        if (param.type_ == rclpy.Parameter.Type.NOT_SET):
             raise RuntimeError(
                 f"Required parameter '{name}' is not set. "
                 f"Provide it via a YAML config or --ros-args -p."
