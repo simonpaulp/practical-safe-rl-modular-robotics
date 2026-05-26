@@ -20,15 +20,17 @@ class SineProfile(SignalProfile):
 
     def sample(self, t: float) -> float:
         start = self._delay_in_s
-        end = self._delay_in_s + self._num_periods*self._period_in_s
+        end = self._delay_in_s + self._num_periods * self._period_in_s
 
         value = 0.0
-        if (start <= t < end):
-            value = self._amplitude_in_deg * math.sin(2.0 * math.pi * self._frequency_in_hz * (t - start))
+        if start <= t < end:
+            value = self._amplitude_in_deg * math.sin(
+                2.0 * math.pi * self._frequency_in_hz * (t - start)
+            )
 
         return value
 
     @property
     def total_duration(self) -> float:
-        duration = 2*self._delay_in_s + self._num_periods*self._period_in_s
+        duration = 2 * self._delay_in_s + self._num_periods * self._period_in_s
         return duration

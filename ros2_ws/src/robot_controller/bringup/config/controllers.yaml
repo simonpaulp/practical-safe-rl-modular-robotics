@@ -1,7 +1,7 @@
 controller_manager:
   ros__parameters:
     # ros2_control control loop rate in Hz
-    update_rate: 1000 
+    update_rate: 1000
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
@@ -14,7 +14,7 @@ controller_manager:
 
     baseline_controller:
       type: "joint_trajectory_controller/JointTrajectoryController"
-  
+
     crisp_controller:
       type: crisp_controllers/CartesianController
 
@@ -45,7 +45,7 @@ twist_broadcaster:
     end_effector_frame: tool
     base_frame: joint0
     publish_frequency: 50.0
-  
+
 baseline_controller:
   ros__parameters:
     joints:
@@ -85,7 +85,7 @@ crisp_controller:
     base_frame: joint0
 
     # true: use operational space control
-    # false: use cartesian impedence control
+    # false: use cartesian impedance control
     use_operational_space: false
 
     # eliminate Cartesian force by setting stiffness to zero
@@ -146,7 +146,7 @@ crisp_controller:
 
       # joint position
       q: 0.5
-      
+
       # joint velocities
       dq: 0.3
 
@@ -174,5 +174,3 @@ crisp_controller:
 
     # allows investigating contoller's internal state via plotjuggler
     enable_introspection: false
-
-

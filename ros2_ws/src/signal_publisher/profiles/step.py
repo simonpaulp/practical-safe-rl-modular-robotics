@@ -18,12 +18,12 @@ class StepProfile(SignalProfile):
         start = self._delay_in_s
         end = self._delay_in_s + self._amplitude_duration_in_s
         value = 0.0
-        if (start <= t < end):
+        if start <= t < end:
             value = self._amplitude_in_deg
 
         return value
 
     @property
     def total_duration(self) -> float:
-        duration = 2*self._delay_in_s + self._amplitude_duration_in_s
+        duration = 2 * self._delay_in_s + self._amplitude_duration_in_s
         return duration

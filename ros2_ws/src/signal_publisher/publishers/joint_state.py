@@ -13,12 +13,12 @@ class JointStatePublisher(SignalPublisher):
         topic: str,
         joint_names: list[str],
         target_joint_index: int,
-        **_, # absorb additional arguments
+        **_,  # absorb additional arguments
     ) -> None:
         if target_joint_index >= len(joint_names):
             raise ValueError(
-                f'joint_index {target_joint_index} out of range '
-                f'for joint_names of length {len(joint_names)}'
+                f"joint_index {target_joint_index} out of range "
+                f"for joint_names of length {len(joint_names)}"
             )
         self._node = node
         self._joint_names = joint_names

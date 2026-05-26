@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 
+
 class SignalProfile(ABC):
     """Abstract signal profile class for classes that map time to
     a scalar output

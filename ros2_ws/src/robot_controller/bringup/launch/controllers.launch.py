@@ -17,7 +17,7 @@
 #       controller
 
 from launch import LaunchDescription
-from launch.actions import RegisterEventHandler 
+from launch.actions import RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.substitutions import (
     Command,
@@ -81,13 +81,13 @@ def generate_launch_description():
         package="controller_manager",
         executable="spawner",
         arguments=["pose_broadcaster"],
-    ) 
+    )
 
     twist_broadcaster_spawner = Node(
         package="controller_manager",
         executable="spawner",
         arguments=["twist_broadcaster"],
-    ) 
+    )
 
     crisp_controller_spawner = Node(
         package="controller_manager",
