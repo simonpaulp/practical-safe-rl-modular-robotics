@@ -34,7 +34,7 @@ git clone https://gitlab.com/robco-public/ros/robco_ros2 || true
 cd robco_ros2 && git checkout ff95fb79023b620f943b1b7bd4711ce34ff8e752
 cd ${SCRIPT_DIR}/ros2_ws/src
 
-git clone https://github.com/utiasDSL/crisp_controllers.git crisp_controllers || true
+git clone https://github.com/learnsyslab/crisp_controllers.git || true
 rm -f crisp_controllers/COLCON_IGNORE
 cd ${SCRIPT_DIR}/ros2_ws
 
