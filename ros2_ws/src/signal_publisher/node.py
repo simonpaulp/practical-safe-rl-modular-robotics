@@ -51,6 +51,7 @@ class SignalPublisherNode(Node):
             f'duration={self._profile.total_duration:.1f} s'
         )
 
+        self._start_time = self.get_clock().now()
         self._timer = self.create_timer(self._dt, self._timer_callback)
 
     def _require(self, name: str):
@@ -88,6 +89,7 @@ class SignalPublisherNode(Node):
         return radians
 
     def _timer_callback(self) -> None:
+        self._t = (self.get_clock().now() - self._start_time).nanoseconds * 1e-9
         if (self._t > self._profile.total_duration):
             if not self._done:
                 self._done = True
@@ -100,8 +102,6 @@ class SignalPublisherNode(Node):
         value = self._profile.sample(self._t)
         value_in_rad = self._degree_to_radians(value)
         self._publisher.publish(value_in_rad, stamp)
-
-        self._t += self._dt
 
     @property
     def done(self) -> bool:
