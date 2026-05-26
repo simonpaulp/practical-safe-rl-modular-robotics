@@ -12,7 +12,7 @@ class SineProfile(SignalProfile):
         num_full_periods: int,
         start_and_end_delay_in_s: float,
     ) -> None:
-        self._amplitude_in_rad = amplitude_in_deg
+        self._amplitude_in_deg = amplitude_in_deg
         self._frequency_in_hz = frequency_in_hz
         self._period_in_s = 1.0 / self._frequency_in_hz
         self._num_periods = num_full_periods
@@ -24,7 +24,7 @@ class SineProfile(SignalProfile):
 
         value = 0.0
         if (start <= t < end):
-            value = self._amplitude_in_rad * math.sin(2.0 * math.pi * self._frequency_in_hz * t)
+            value = self._amplitude_in_deg * math.sin(2.0 * math.pi * self._frequency_in_hz * t)
 
         return value
 

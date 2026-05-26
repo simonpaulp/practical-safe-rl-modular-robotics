@@ -10,7 +10,7 @@ class StepProfile(SignalProfile):
         amplitude_duration_in_s: float,
         start_and_end_delay_in_s: float,
     ) -> None:
-        self._amplitude_in_rad = amplitude_in_deg
+        self._amplitude_in_deg = amplitude_in_deg
         self._amplitude_duration_in_s = amplitude_duration_in_s
         self._delay_in_s = start_and_end_delay_in_s
 
@@ -19,7 +19,7 @@ class StepProfile(SignalProfile):
         end = self._delay_in_s + self._amplitude_duration_in_s
         value = 0.0
         if (start <= t < end):
-            value = self._amplitude_in_rad
+            value = self._amplitude_in_deg
 
         return value
 
