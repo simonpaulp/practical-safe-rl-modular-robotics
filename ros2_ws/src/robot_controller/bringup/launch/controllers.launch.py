@@ -38,7 +38,7 @@ def generate_launch_description():
                 " ",
                 PathJoinSubstitution(
                     [
-                        FindPackageShare("minimal_torque_controller"),
+                        FindPackageShare("robot_controller"),
                         "description",
                         "robot.urdf.xacro",
                     ]
@@ -51,7 +51,7 @@ def generate_launch_description():
 
     robot_controllers = PathJoinSubstitution(
         [
-            FindPackageShare("minimal_torque_controller"),
+            FindPackageShare("robot_controller"),
             "bringup",
             "config",
             "controllers.yaml",
