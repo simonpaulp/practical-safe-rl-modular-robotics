@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription, LaunchContext
-from launch.actions import Shutdown, ExecuteProcess, DeclareLaunchArgument, OpaqueFunction
+from launch.actions import Shutdown, ExecuteProcess, DeclareLaunchArgument, OpaqueFunction, LogInfo
 from launch_ros.actions import Node
 
 
@@ -35,6 +35,10 @@ def launch_setup(context: LaunchContext):
         output='screen'
     )
 
+    log_msg = LogInfo(
+        msg="Topics to be recorded must be added manually in the launch script."
+    )
+
     node = Node(
         package='signal_publisher',
         executable='signal_publisher',
@@ -44,7 +48,7 @@ def launch_setup(context: LaunchContext):
         on_exit=Shutdown(),
     )
 
-    return [bag_record, node]
+    return [log_msg, bag_record, node]
 
 
 def generate_launch_description() -> LaunchDescription:
