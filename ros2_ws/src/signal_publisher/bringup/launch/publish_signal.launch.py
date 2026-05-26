@@ -59,14 +59,7 @@ def generate_launch_description() -> LaunchDescription:
         description='Type of signal profile test to run.'
     )
 
-    bag_dir_arg = DeclareLaunchArgument(
-        'bag_dir',
-        default_value='',
-        description='Absolute path to the destination directory for the ROS2 bag'
-    )
-
     return LaunchDescription([
         test_type_arg,
-        bag_dir_arg,
         OpaqueFunction(function=launch_setup),
     ])
