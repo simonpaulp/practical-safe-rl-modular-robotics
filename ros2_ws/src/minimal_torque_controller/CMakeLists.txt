@@ -14,7 +14,6 @@ install(DIRECTORY bringup description
 
 install(PROGRAMS
   scripts/joint_commander.py
-  scripts/step_test.py
   DESTINATION lib/${PROJECT_NAME}/
 )
 
