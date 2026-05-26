@@ -3,6 +3,7 @@ signal_publisher:
     topic: /baseline_controller/joint_trajectory
     publisher_type: joint_trajectory
     profile: sine
+    joint_index: 0
     profile_params:
       amplitude_in_deg: 45
       frequency_in_hz: 0.5

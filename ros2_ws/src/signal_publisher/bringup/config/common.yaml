@@ -8,4 +8,3 @@ signal_publisher:
       - joint3_joint
       - joint4_joint
       - joint5_joint
-    joint_index: 0
