@@ -21,19 +21,6 @@ install(PROGRAMS node.py
   RENAME signal_publisher
 )
 
-install(PROGRAMS
-  profiles/__init__.py
-  profiles/signal_profile.py
-  profiles/sine.py
-  profiles/step.py
-  publishers/__init__.py
-  publishers/signal_publisher.py
-  publishers/joint_state.py
-  publishers/joint_trajectory.py
-  node.py
-  DESTINATION lib/${PROJECT_NAME}/
-)
-
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
