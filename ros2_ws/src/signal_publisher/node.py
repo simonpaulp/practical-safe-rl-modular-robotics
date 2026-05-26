@@ -18,7 +18,7 @@ class SignalPublisherNode(Node):
         topic = self._require('topic').string_value
         publisher_type = self._require('publisher_type').string_value
         profile_type = self._require('profile').string_value
-        publish_rate_hz = self._require('publish_rate_hz').double_value
+        publish_rate_in_hz = self._require('publish_rate_in_hz').double_value
         joint_names = list(self._require('joint_names').string_array_value)
         joint_index = self._require('joint_index').integer_value
 
@@ -34,12 +34,12 @@ class SignalPublisherNode(Node):
             topic=topic,
             joint_names=joint_names,
             target_joint_index=joint_index,
-            publish_rate_in_hz=publish_rate_hz,
+            publish_rate_in_hz=publish_rate_in_hz,
             **publisher_params,
         )
 
         self._t: float = 0.0
-        self._dt: float = 1.0 / publish_rate_hz
+        self._dt: float = 1.0 / publish_rate_in_hz
         self._done: bool = False
 
         self.get_logger().info(
@@ -47,7 +47,7 @@ class SignalPublisherNode(Node):
             f'profile={profile_type}\n'
             f'publisher={publisher_type}\n'
             f'topic={topic}\n'
-            f'publish frequency={publish_rate_hz:.1f} Hz\n'
+            f'publish frequency={publish_rate_in_hz:.1f} Hz\n'
             f'duration={self._profile.total_duration:.1f} s\n'
         )
 

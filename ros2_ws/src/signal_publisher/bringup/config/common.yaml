@@ -1,6 +1,6 @@
 signal_publisher:
   ros__parameters:
-    publish_rate_hz: 10.0
+    publish_rate_in_hz: 10.0
     joint_names:
       - joint0_joint
       - joint1_joint
