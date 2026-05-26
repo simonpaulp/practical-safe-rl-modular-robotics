@@ -1,8 +1,110 @@
-For initial setup:
-1. Ensure you have ninja build generator (`apt install ninja-build`)
-2. Run ./build-and-run.sh
+# Safe RL for Modular Robotics
 
-This will set up the venv and ros workspace. Next:
+## Description
 
-1. `source ros2_ws/install/setup.bash`
-2. Convert the xacro file of the Robco config with `uv run python convert_robco_xacro_to_mjcf.py --xacro-file [your_xacro_file]`.
+This repository contains the source code of the practical course for training
+and deploying safe reinforcement learning policies onto a RobCo robot.
+
+- **`sim2real-robco/`**: Python project for converting RobCo xacro descriptions
+into MuJoCo/MJX simulation scenes for RL training.
+- **`ros2_ws/src/robot_controller/`**: ROS2 package that brings up the
+`ros2_control` stack and invokes controllers to control the RobCo robot.
+- **`ros2_ws/src/signal_publisher/`**: ROS2 package for publishing
+configurable signal profiles to robot command topics for testing and debugging.
+
+## Getting Started
+
+### Dependencies
+
+- [ROS2 Jazzy](https://docs.ros.org/en/jazzy/index.html)
+- [Python 3.13+](https://www.python.org/downloads/release/python-3130/) with
+[uv](https://github.com/astral-sh/uv)
+- [ninja-build](https://ninja-build.org/)
+- [PlotJuggler](https://github.com/facontidavide/PlotJuggler) (optional, for
+testing/debugging)
+- [pre-commit](https://pre-commit.com/) (for contributing)
+
+### Installing
+
+Start by running the setup script to initialize the repo:
+
+```bash
+./build-and-run.sh
+```
+
+This sets up the Python venv via `uv` and builds the ROS2 workspace.
+
+If you work inside `sim2real-robco`, activate the virtual environment with:
+
+```bash
+source sim2real-robco/.venv/bin/activate
+```
+
+If you work inside the `ros2_ws`, source the local ROS2 workspace to make
+all packages available:
+
+```bash
+source ros2_ws/install/setup.bash
+```
+
+For contributing, make sure to install pre-commit hooks:
+
+```bash
+pre-commit install
+```
+
+## Executing program
+
+### Simulation (sim2real-robco)
+
+To prepare a robot model for simulation, convert the RobCo xacro into an
+MJCF scene by running:
+
+```bash
+uv run python convert_robco_xacro_to_mjcf.py --xacro-file <YOUR_XACRO_FILE>
+```
+
+To inspect a converted scene in the MuJoCo viewer, run:
+
+```bash
+uv run python -m mujoco.viewer --mjcf sim2real-robco/converted_xacro_files/<MODEL>/scene.xml
+```
+
+### Deployment on the RobCo robot
+
+To control the RobCo robot, launch the control stack with:
+
+```bash
+ros2 launch robot_controller controllers.launch.py
+```
+
+The robot will only react to ROS commands while its ROS interface is active.
+To activate it, run:
+
+```bash
+bash ros2_ws/activate_robco_ros_control_mode.sh
+```
+
+From here, the robot can be controlled via the joint commander:
+
+```bash
+ros2 run robot_controller joint_commander.py
+```
+
+Alternatively, run a signal profile test to validate controller behaviour:
+
+```bash
+ros2 launch signal_publisher publish_signal.launch.py test_type:=<TEST_TYPE>
+```
+
+## Help
+
+For issues or questions, reach out to the authors directly.
+
+## Authors
+
+[Loukas Kordos](loukas.kordos@tum.de)
+
+[Simon Pietsch](simon.pietsch@tum.de)
+
+[Veit Gemmer](veit.gemmer@tum.de)
