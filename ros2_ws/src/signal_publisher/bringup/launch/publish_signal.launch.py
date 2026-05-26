@@ -31,7 +31,7 @@ def launch_setup(context: LaunchContext):
     bag_dir = os.path.join(workspace_root, 'bag_files', f'{test_type}_test_{timestamp}')
     bag_record = ExecuteProcess(
         # manually adding all possible topics for recording
-        cmd=['ros2', 'bag', 'record', '-o', bag_dir, '/target_joint', '/baseline_controller/joint_trajectory'],
+        cmd=['ros2', 'bag', 'record', '-o', bag_dir, '--topics', '/target_joint', '/baseline_controller/joint_trajectory'],
         output='screen'
     )
 
