@@ -24,7 +24,7 @@ class SineProfile(SignalProfile):
 
         value = 0.0
         if (start <= t < end):
-            value = self._amplitude_in_deg * math.sin(2.0 * math.pi * self._frequency_in_hz * t)
+            value = self._amplitude_in_deg * math.sin(2.0 * math.pi * self._frequency_in_hz * (t - start))
 
         return value
 
