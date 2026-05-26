@@ -48,7 +48,7 @@ class SignalPublisherNode(Node):
             f'publisher={publisher_type}\n'
             f'topic={topic}\n'
             f'publish frequency={publish_rate_in_hz:.1f} Hz\n'
-            f'duration={self._profile.total_duration:.1f} s\n'
+            f'duration={self._profile.total_duration:.1f} s'
         )
 
         self._timer = self.create_timer(self._dt, self._timer_callback)
