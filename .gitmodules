@@ -1,0 +1,3 @@
+[submodule "sim2real-robco/third_party/mujoco_playground"]
+	path = sim2real-robco/third_party/mujoco_playground
+	url = https://gitlab.lrz.de/cps-sl/student/mujoco_playground.git
