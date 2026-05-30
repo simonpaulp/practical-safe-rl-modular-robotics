@@ -188,6 +188,27 @@ class ManualCollisionOverride:
 
 
 @dataclass(frozen=True)
+class RobcoActuatorMetadata:
+    module_name: str
+    module_type: str
+    rated_torque: float
+    peak_torque: float
+    max_velocity: float
+    q_upper_hard: float
+    q_lower_hard: float
+    q_safety_margin: float
+    rated_current: float
+    peak_current: float
+    power: float
+    gear_ratio: float
+    motor_inertia: float
+    friction_coulomb: float
+    friction_viscous: float
+    motor_encoder_resolution: int
+    link_encoder_resolution: int
+
+
+@dataclass(frozen=True)
 class JointControlConfig:
     actuator_kp: float
     actuator_dampratio: float
@@ -197,6 +218,9 @@ class JointControlConfig:
     joint_frictionloss: float
     joint_armature: float
     joint_actuatorfrcrange: tuple[float, float] | None
+    joint_hard_range: tuple[float, float] | None = None
+    joint_velocity_limit: float | None = None
+    robco_actuator_metadata: RobcoActuatorMetadata | None = None
 
 
 @dataclass(frozen=True)
@@ -224,6 +248,173 @@ MANUAL_TOOL_COLLISION_OVERRIDES = [
     ),
 ]
 
+# RobCo actuator metadata, intentionally updates only actuator/joint-side properties:
+#   - output-side torque limits
+#   - output-side passive Coulomb/viscous friction
+#   - reflected motor inertia as MuJoCo joint armature
+#   - hard joint range and safe controller range
+# Link masses, centers of mass, and inertias are left untouched because the source meshes/primitive link data already cover them in the current pipeline.
+# MuJoCo position actuators do not directly enforce a maximum joint velocity. The max_velocity values are therefore stored as custom metadata for the MJX
+# environment/control wrapper to consume later, e.g. by rate-limiting target position changes: abs(q_target_t - q_target_{t-1}) <= max_velocity * dt.
+ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE = "peak_torque"
+# Update this based on what CRIP uses!
+ROBCO_POSITION_SERVO_KP = 100.0
+ROBCO_POSITION_SERVO_DAMPRATIO = 1.0
+
+ROBCO_ACTUATOR_CUSTOM_NUMERIC_FIELD_NAMES: tuple[str, ...] = (
+    "rated_torque",
+    "peak_torque",
+    "selected_torque_limit",
+    "max_velocity",
+    "q_lower_hard",
+    "q_upper_hard",
+    "q_lower_safe",
+    "q_upper_safe",
+    "q_safety_margin",
+    "gear_ratio",
+    "motor_inertia",
+    "reflected_motor_inertia",
+    "friction_coulomb",
+    "friction_viscous",
+    "rated_current",
+    "peak_current",
+    "power",
+    "motor_encoder_resolution",
+    "link_encoder_resolution",
+)
+
+ROBCO_D86_B_ACTUATOR_METADATA = RobcoActuatorMetadata(
+    module_name="D86-B",
+    module_type="Drive",
+    rated_torque=44.5,
+    peak_torque=104.0,
+    max_velocity=5.60,
+    q_upper_hard=6.2832,
+    q_lower_hard=-6.2832,
+    q_safety_margin=1.5708,
+    rated_current=7.632,
+    peak_current=24.70,
+    power=462.0,
+    gear_ratio=101.0,
+    motor_inertia=6.473e-5,
+    friction_coulomb=2.0,
+    friction_viscous=2.0,
+    motor_encoder_resolution=524288,
+    link_encoder_resolution=524288,
+)
+
+ROBCO_D116_C_ACTUATOR_METADATA = RobcoActuatorMetadata(
+    module_name="D116-C",
+    module_type="Drive",
+    rated_torque=116.7,
+    peak_torque=246.0,
+    max_velocity=4.5,
+    q_upper_hard=6.2832,
+    q_lower_hard=-6.2832,
+    q_safety_margin=1.5708,
+    rated_current=15.529,
+    peak_current=59.10,
+    power=817.0,
+    gear_ratio=101.0,
+    motor_inertia=25.867e-5,
+    friction_coulomb=4.0,
+    friction_viscous=4.0,
+    motor_encoder_resolution=1048576,
+    link_encoder_resolution=1048576,
+)
+
+ROBCO_BD116_C_ACTUATOR_METADATA = RobcoActuatorMetadata(
+    module_name="BD116-C",
+    module_type="BaseDrive",
+    rated_torque=116.7,
+    peak_torque=246.0,
+    max_velocity=4.5,
+    q_upper_hard=6.2832,
+    q_lower_hard=-6.2832,
+    q_safety_margin=1.5708,
+    rated_current=15.529,
+    peak_current=59.10,
+    power=817.0,
+    gear_ratio=101.0,
+    motor_inertia=25.867e-5,
+    friction_coulomb=4.0,
+    friction_viscous=4.0,
+    motor_encoder_resolution=1048576,
+    link_encoder_resolution=1048576,
+)
+
+ROBCO_ACTUATOR_METADATA_BY_ARM_JOINT_NAME: dict[str, RobcoActuatorMetadata] = {
+    "joint0_joint": ROBCO_BD116_C_ACTUATOR_METADATA,
+    "joint1_joint": ROBCO_D116_C_ACTUATOR_METADATA,
+    "joint2_joint": ROBCO_D86_B_ACTUATOR_METADATA,
+    "joint3_joint": ROBCO_D86_B_ACTUATOR_METADATA,
+    "joint4_joint": ROBCO_D86_B_ACTUATOR_METADATA,
+    "joint5_joint": ROBCO_D86_B_ACTUATOR_METADATA,
+}
+
+
+def get_robco_reflected_motor_inertia(metadata: RobcoActuatorMetadata) -> float:
+    # The JSON gives motor inertia separately from the gear ratio. Since MuJoCo's
+    # hinge coordinate is the output/link-side joint angle, motor rotor inertia
+    # is reflected to the output by J_reflected = J_motor * ratio^2.
+    return metadata.motor_inertia * metadata.gear_ratio * metadata.gear_ratio
+
+
+def get_robco_safe_joint_range(metadata: RobcoActuatorMetadata) -> tuple[float, float]:
+    lower_safe = metadata.q_lower_hard + metadata.q_safety_margin
+    upper_safe = metadata.q_upper_hard - metadata.q_safety_margin
+
+    if lower_safe >= upper_safe:
+        raise ValueError(
+            f"Invalid safe joint range for {metadata.module_name}: "
+            f"hard=({metadata.q_lower_hard}, {metadata.q_upper_hard}), "
+            f"margin={metadata.q_safety_margin}"
+        )
+
+    return lower_safe, upper_safe
+
+
+def get_robco_hard_joint_range(metadata: RobcoActuatorMetadata) -> tuple[float, float]:
+    if metadata.q_lower_hard >= metadata.q_upper_hard:
+        raise ValueError(f"Invalid hard joint range for {metadata.module_name}: ({metadata.q_lower_hard}, {metadata.q_upper_hard})")
+
+    return metadata.q_lower_hard, metadata.q_upper_hard
+
+
+def get_robco_selected_torque_limit(metadata: RobcoActuatorMetadata) -> float:
+    if ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE == "rated_torque":
+        return metadata.rated_torque
+
+    if ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE == "peak_torque":
+        return metadata.peak_torque
+
+    raise ValueError(
+        f"ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE must be either 'rated_torque' or 'peak_torque', got {ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE!r}."
+    )
+
+
+def build_robco_drive_joint_control_config(metadata: RobcoActuatorMetadata) -> JointControlConfig:
+    torque_limit = get_robco_selected_torque_limit(metadata)
+
+    return JointControlConfig(
+        actuator_kp=ROBCO_POSITION_SERVO_KP,
+        actuator_dampratio=ROBCO_POSITION_SERVO_DAMPRATIO,
+        actuator_ctrlrange=get_robco_safe_joint_range(metadata),
+        actuator_forcerange=(-torque_limit, torque_limit),
+        joint_damping=metadata.friction_viscous,
+        joint_frictionloss=metadata.friction_coulomb,
+        joint_armature=get_robco_reflected_motor_inertia(metadata),
+        joint_actuatorfrcrange=(-torque_limit, torque_limit),
+        joint_hard_range=get_robco_hard_joint_range(metadata),
+        joint_velocity_limit=metadata.max_velocity,
+        robco_actuator_metadata=metadata,
+    )
+
+
+ROBCO_JOINT_CONTROL_CONFIG_BY_NAME: dict[str, JointControlConfig] = {
+    joint_name: build_robco_drive_joint_control_config(metadata) for joint_name, metadata in ROBCO_ACTUATOR_METADATA_BY_ARM_JOINT_NAME.items()
+}
+
 # These values intentionally live in code rather than runtime args so that a
 # generated robot is reproducible from the script alone. Replace the defaults or
 # add entries to JOINT_CONTROL_CONFIG_BY_NAME when identified per-joint values
@@ -250,6 +441,7 @@ DEFAULT_JOINT_CONTROL_CONFIG = JointControlConfig(
 # DEFAULT_JOINT_CONTROL_CONFIG. Keep controller parameters in the actuator
 # fields and passive/mechanical parameters in the joint fields.
 JOINT_CONTROL_CONFIG_BY_NAME: dict[str, JointControlConfig] = {
+    **ROBCO_JOINT_CONTROL_CONFIG_BY_NAME,
     GRIPPER_LEFT_FINGER_JOINT_NAME: JointControlConfig(
         actuator_kp=2000.0,
         actuator_dampratio=1.0,
@@ -1175,6 +1367,42 @@ def get_or_create_keyframe_element(mujoco_element: ElementTree.Element) -> Eleme
     return keyframe_element
 
 
+def get_or_create_custom_element(mujoco_element: ElementTree.Element) -> ElementTree.Element:
+    existing_custom_element = mujoco_element.find("custom")
+    if existing_custom_element is not None:
+        return existing_custom_element
+
+    custom_element = ElementTree.Element("custom")
+    insert_index = len(mujoco_element)
+
+    for index, child_element in enumerate(list(mujoco_element)):
+        if child_element.tag in {"asset", "worldbody", "contact", "actuator", "sensor", "keyframe"}:
+            insert_index = index
+            break
+
+    mujoco_element.insert(insert_index, custom_element)
+    return custom_element
+
+
+def get_or_create_custom_numeric_element(
+    custom_element: ElementTree.Element,
+    numeric_name: str,
+) -> ElementTree.Element:
+    matching_numeric_elements = [
+        numeric_element for numeric_element in custom_element.findall("numeric") if numeric_element.attrib.get("name") == numeric_name
+    ]
+
+    if len(matching_numeric_elements) > 1:
+        raise RuntimeError(f"Expected at most one custom numeric named {numeric_name!r}, found {len(matching_numeric_elements)}.")
+
+    if matching_numeric_elements:
+        return matching_numeric_elements[0]
+
+    numeric_element = ElementTree.SubElement(custom_element, "numeric")
+    numeric_element.set("name", numeric_name)
+    return numeric_element
+
+
 def find_single_body_element(mujoco_element: ElementTree.Element, body_name: str) -> ElementTree.Element:
     matching_body_elements = [body_element for body_element in mujoco_element.findall(".//body") if body_element.attrib.get("name") == body_name]
 
@@ -1422,16 +1650,19 @@ def get_movable_joint_limits(cleaned_urdf_path: Path) -> dict[str, dict[str, flo
         lower = None
         upper = None
         effort = None
+        velocity = None
 
         if limit_element is not None:
             lower = parse_float(limit_element.attrib.get("lower"))
             upper = parse_float(limit_element.attrib.get("upper"))
             effort = parse_float(limit_element.attrib.get("effort"))
+            velocity = parse_float(limit_element.attrib.get("velocity"))
 
         joint_limits[joint_name] = {
             "lower": lower,
             "upper": upper,
             "effort": effort,
+            "velocity": velocity,
         }
 
     return joint_limits
@@ -1490,6 +1721,13 @@ def validate_joint_control_config(
 
     if config.joint_actuatorfrcrange is not None:
         validate_range(joint_name, "joint_actuatorfrcrange", config.joint_actuatorfrcrange, allow_equal=False)
+
+    if config.joint_hard_range is not None:
+        validate_range(joint_name, "joint_hard_range", config.joint_hard_range, allow_equal=False)
+
+    if config.joint_velocity_limit is not None:
+        if not math.isfinite(config.joint_velocity_limit) or config.joint_velocity_limit <= 0.0:
+            raise ValueError(f"joint_velocity_limit for joint {joint_name!r} must be finite and positive: {config.joint_velocity_limit}")
 
 
 def resolve_actuator_ctrlrange(
@@ -1586,6 +1824,10 @@ def apply_joint_dynamics_and_limits(
 
         # Passive/mechanical properties belong on <joint> because they affect
         # the DOF independently of the particular actuator/controller used.
+        if config.joint_hard_range is not None:
+            joint_element.set("range", format_xml_range(config.joint_hard_range))
+            joint_element.set("limited", "true")
+
         joint_element.set("damping", format_xml_float(config.joint_damping))
         joint_element.set("frictionloss", format_xml_float(config.joint_frictionloss))
         joint_element.set("armature", format_xml_float(config.joint_armature))
@@ -1666,6 +1908,92 @@ def add_position_actuators(
         print("[INFO] Auxiliary gripper actuators:")
         for actuator_name in get_expected_actuator_names()[len(CANONICAL_ARM_JOINT_NAMES) :]:
             print(f"  {actuator_name}")
+
+
+def get_robco_actuator_custom_numeric_data(config: JointControlConfig) -> tuple[float, ...]:
+    metadata = config.robco_actuator_metadata
+    if metadata is None:
+        raise ValueError("Cannot build RobCo actuator custom numeric data without metadata.")
+
+    q_lower_safe, q_upper_safe = get_robco_safe_joint_range(metadata)
+
+    return (
+        metadata.rated_torque,
+        metadata.peak_torque,
+        get_robco_selected_torque_limit(metadata),
+        metadata.max_velocity,
+        metadata.q_lower_hard,
+        metadata.q_upper_hard,
+        q_lower_safe,
+        q_upper_safe,
+        metadata.q_safety_margin,
+        metadata.gear_ratio,
+        metadata.motor_inertia,
+        get_robco_reflected_motor_inertia(metadata),
+        metadata.friction_coulomb,
+        metadata.friction_viscous,
+        metadata.rated_current,
+        metadata.peak_current,
+        metadata.power,
+        float(metadata.motor_encoder_resolution),
+        float(metadata.link_encoder_resolution),
+    )
+
+
+def add_robco_actuator_metadata_custom_numerics(robot_mjcf_path: Path) -> None:
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    custom_element = get_or_create_custom_element(mujoco_element)
+
+    added_or_updated_count = 0
+
+    for joint_name in CANONICAL_ARM_JOINT_NAMES:
+        config = get_joint_control_config(joint_name)
+        metadata = config.robco_actuator_metadata
+        if metadata is None:
+            continue
+
+        validate_joint_control_config(joint_name, config)
+
+        numeric_name = f"{joint_name}_robco_actuator_metadata"
+        numeric_element = get_or_create_custom_numeric_element(custom_element, numeric_name)
+        numeric_element.set("data", format_xml_vector(get_robco_actuator_custom_numeric_data(config)))
+        added_or_updated_count += 1
+
+    if added_or_updated_count > 0:
+        write_xml(tree, robot_mjcf_path)
+
+    print(f"[INFO] Added/updated {added_or_updated_count} RobCo actuator metadata custom numeric block(s).")
+    print("[INFO] RobCo actuator custom numeric field order:")
+    for field_index, field_name in enumerate(ROBCO_ACTUATOR_CUSTOM_NUMERIC_FIELD_NAMES):
+        print(f"  data[{field_index}] -> {field_name}")
+
+    print("[INFO] Configured RobCo arm actuator model:")
+    print(f"  torque limit source: {ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE}")
+    print("  max_velocity is stored as metadata only; enforce it in the MJX control wrapper if needed.")
+
+    for joint_name in CANONICAL_ARM_JOINT_NAMES:
+        config = get_joint_control_config(joint_name)
+        metadata = config.robco_actuator_metadata
+        if metadata is None:
+            continue
+
+        q_lower_safe, q_upper_safe = get_robco_safe_joint_range(metadata)
+        selected_torque_limit = get_robco_selected_torque_limit(metadata)
+        reflected_motor_inertia = get_robco_reflected_motor_inertia(metadata)
+
+        print(
+            f"  {joint_name}: module={metadata.module_name}, "
+            f"torque_limit=±{format_xml_float(selected_torque_limit)} Nm, "
+            f"rated=±{format_xml_float(metadata.rated_torque)} Nm, "
+            f"peak=±{format_xml_float(metadata.peak_torque)} Nm, "
+            f"max_velocity={format_xml_float(metadata.max_velocity)} rad/s, "
+            f"hard_range=[{format_xml_float(metadata.q_lower_hard)}, {format_xml_float(metadata.q_upper_hard)}], "
+            f"ctrlrange=[{format_xml_float(q_lower_safe)}, {format_xml_float(q_upper_safe)}], "
+            f"damping={format_xml_float(metadata.friction_viscous)}, "
+            f"frictionloss={format_xml_float(metadata.friction_coulomb)}, "
+            f"armature={format_xml_float(reflected_motor_inertia)}"
+        )
 
 
 # Ensure primitive fitting to mesh assets uses an explicit compiler policy.
@@ -2894,6 +3222,12 @@ def main() -> int:
     )
 
     print("Finished adding position actuators.")
+
+    add_robco_actuator_metadata_custom_numerics(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding RobCo actuator metadata custom numerics.")
 
     add_contact_excludes(
         robot_mjcf_path=robot_mjcf_path,
