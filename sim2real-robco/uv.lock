@@ -1604,7 +1604,7 @@ wheels = [
 [[package]]
 name = "playground"
 version = "0.2.0"
-source = { registry = "https://pypi.org/simple" }
+source = { editable = "third_party/mujoco_playground" }
 dependencies = [
     { name = "absl-py" },
     { name = "brax" },
@@ -1620,10 +1620,45 @@ dependencies = [
     { name = "tqdm" },
     { name = "warp-lang" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/12/c6/b4f35c67cf5cc500b22098c77d443cd404dc5bc52dd69509e99802a4d97d/playground-0.2.0.tar.gz", hash = "sha256:0f377cbd2f9891f583d3ba8fa66a34c6f8aa4de65dd1d0e388f310a5c6171775", size = 7812417, upload-time = "2026-03-16T18:53:04.083Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/6f/56/1e0e378aec16d5a4b422b1b97d73ee8b961f4ee2f4ed04862d954f5c329d/playground-0.2.0-py3-none-any.whl", hash = "sha256:c0f2df426186bd681d8f536cead80d43460ea6431db09ced32251910d4eef850", size = 7964958, upload-time = "2026-03-16T18:53:02.044Z" },
+
+[package.metadata]
+requires-dist = [
+    { name = "absl-py" },
+    { name = "absl-py", marker = "extra == 'test'" },
+    { name = "brax", specifier = ">=0.14.2" },
+    { name = "dm-control", marker = "extra == 'test'" },
+    { name = "etils" },
+    { name = "flax" },
+    { name = "jax" },
+    { name = "jax", extras = ["cuda12"], marker = "extra == 'cuda'" },
+    { name = "jupyter", marker = "extra == 'notebooks'" },
+    { name = "lxml" },
+    { name = "matplotlib", marker = "extra == 'notebooks'" },
+    { name = "mediapy" },
+    { name = "ml-collections" },
+    { name = "mujoco", specifier = ">=3.6.0" },
+    { name = "mujoco-mjx", specifier = ">=3.6.0" },
+    { name = "mypy", marker = "extra == 'dev'" },
+    { name = "orbax-checkpoint", specifier = ">=0.11.22" },
+    { name = "playground", extras = ["cuda"], marker = "extra == 'all'" },
+    { name = "playground", extras = ["dev"], marker = "extra == 'all'" },
+    { name = "playground", extras = ["learning"], marker = "extra == 'all'" },
+    { name = "playground", extras = ["notebooks"], marker = "extra == 'all'" },
+    { name = "playground", extras = ["test"], marker = "extra == 'dev'" },
+    { name = "pre-commit", marker = "extra == 'dev'" },
+    { name = "pyink", marker = "extra == 'dev'" },
+    { name = "pylint", marker = "extra == 'dev'" },
+    { name = "pytest", marker = "extra == 'test'" },
+    { name = "pytest-xdist", marker = "extra == 'dev'" },
+    { name = "pytest-xdist", marker = "extra == 'test'" },
+    { name = "pytype", marker = "extra == 'dev'" },
+    { name = "rsl-rl-lib", marker = "extra == 'learning'", specifier = ">=3.0.0" },
+    { name = "ruff", marker = "extra == 'dev'" },
+    { name = "tqdm" },
+    { name = "wandb", marker = "extra == 'learning'" },
+    { name = "warp-lang", specifier = ">=1.11" },
 ]
+provides-extras = ["cuda", "test", "notebooks", "dev", "learning", "all"]
 
 [[package]]
 name = "prompt-toolkit"
@@ -2036,7 +2071,7 @@ wheels = [
 
 [[package]]
 name = "sim2real-robco"
-version = "0.1.0"
+version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
     { name = "jax", extra = ["cuda12"] },
@@ -2062,7 +2097,7 @@ requires-dist = [
     { name = "mujoco" },
     { name = "mujoco-mjx", extras = ["warp"] },
     { name = "numpy" },
-    { name = "playground" },
+    { name = "playground", editable = "third_party/mujoco_playground" },
     { name = "pycollada", specifier = ">=0.9.3" },
     { name = "rscope", specifier = ">=0.0.8" },
     { name = "scipy" },

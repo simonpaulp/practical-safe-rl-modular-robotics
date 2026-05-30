@@ -122,6 +122,15 @@ GRIPPER_RIGHT_FINGER_TOUCH_SITE_RPY = (0.0, 0.0, 1.57)
 GRIPPER_FINGER_TOUCH_SITE_SIZE_XYZ = (0.0025, 0.010, 0.025)
 GRIPPER_FINGER_TOUCH_SITE_RGBA = "0 1 0 0.35"
 
+# Fixed MuJoCo-only TCP site attached to the common gripper body frame.
+# It is centered between the two fingers at the nominal symmetric midpoint
+# implied by the current finger-joint origins and touch-site locations, then
+# shifted along the gripper-frame +z axis by this configurable offset.
+GRIPPER_TCP_SITE_NAME = "gripper_tcp_site"
+GRIPPER_TCP_SITE_Z_OFFSET = 0.0
+GRIPPER_TCP_SITE_SIZE = (0.005,)
+GRIPPER_TCP_SITE_RGBA = "0 0 1 0.5"
+
 HOME_KEYFRAME_NAME = "home"
 
 # The sliding finger links still need small non-zero inertials so MuJoCo can
@@ -389,6 +398,67 @@ def format_xml_range(value_range: tuple[float, float]) -> str:
 
 def format_xml_vector(values: tuple[float, ...]) -> str:
     return " ".join(format_xml_float(value) for value in values)
+
+
+def add_xyz_vectors(
+    first_xyz: tuple[float, float, float],
+    second_xyz: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    return (
+        first_xyz[0] + second_xyz[0],
+        first_xyz[1] + second_xyz[1],
+        first_xyz[2] + second_xyz[2],
+    )
+
+
+def rotate_xyz_by_rpy(
+    xyz: tuple[float, float, float],
+    rpy: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    x, y, z = xyz
+    roll, pitch, yaw = rpy
+
+    cr = math.cos(roll)
+    sr = math.sin(roll)
+    cp = math.cos(pitch)
+    sp = math.sin(pitch)
+    cy = math.cos(yaw)
+    sy = math.sin(yaw)
+
+    rotated_x = cy * cp * x + (cy * sp * sr - sy * cr) * y + (cy * sp * cr + sy * sr) * z
+    rotated_y = sy * cp * x + (sy * sp * sr + cy * cr) * y + (sy * sp * cr - cy * sr) * z
+    rotated_z = -sp * x + cp * sr * y + cp * cr * z
+
+    return rotated_x, rotated_y, rotated_z
+
+
+def get_gripper_tcp_site_pos_xyz() -> tuple[float, float, float]:
+    left_touch_site_in_gripper_xyz = add_xyz_vectors(
+        GRIPPER_LEFT_FINGER_JOINT_ORIGIN_XYZ,
+        rotate_xyz_by_rpy(
+            xyz=GRIPPER_LEFT_FINGER_TOUCH_SITE_POS_XYZ,
+            rpy=GRIPPER_LEFT_FINGER_JOINT_ORIGIN_RPY,
+        ),
+    )
+    right_touch_site_in_gripper_xyz = add_xyz_vectors(
+        GRIPPER_RIGHT_FINGER_JOINT_ORIGIN_XYZ,
+        rotate_xyz_by_rpy(
+            xyz=GRIPPER_RIGHT_FINGER_TOUCH_SITE_POS_XYZ,
+            rpy=GRIPPER_RIGHT_FINGER_JOINT_ORIGIN_RPY,
+        ),
+    )
+
+    midpoint_xyz = (
+        0.5 * (left_touch_site_in_gripper_xyz[0] + right_touch_site_in_gripper_xyz[0]),
+        0.5 * (left_touch_site_in_gripper_xyz[1] + right_touch_site_in_gripper_xyz[1]),
+        0.5 * (left_touch_site_in_gripper_xyz[2] + right_touch_site_in_gripper_xyz[2]),
+    )
+
+    return (
+        midpoint_xyz[0],
+        midpoint_xyz[1],
+        midpoint_xyz[2] + GRIPPER_TCP_SITE_Z_OFFSET,
+    )
 
 
 def rpy_to_quat_wxyz(rpy: tuple[float, float, float]) -> tuple[float, float, float, float]:
@@ -1146,6 +1216,14 @@ def set_site_attributes(site_element: ElementTree.Element, touch_sensor_config: 
     site_element.set("rgba", touch_sensor_config.site_rgba)
 
 
+def set_gripper_tcp_site_attributes(site_element: ElementTree.Element) -> None:
+    site_element.set("name", GRIPPER_TCP_SITE_NAME)
+    site_element.set("type", "sphere")
+    site_element.set("pos", format_xml_vector(get_gripper_tcp_site_pos_xyz()))
+    site_element.set("size", format_xml_vector(GRIPPER_TCP_SITE_SIZE))
+    site_element.set("rgba", GRIPPER_TCP_SITE_RGBA)
+
+
 def add_or_update_touch_sensor(sensor_element: ElementTree.Element, touch_sensor_config: TouchSensorConfig) -> None:
     matching_touch_elements = [
         touch_element for touch_element in sensor_element.findall("touch") if touch_element.attrib.get("name") == touch_sensor_config.sensor_name
@@ -1207,6 +1285,38 @@ def add_gripper_touch_sites_and_sensors(robot_mjcf_path: Path) -> None:
             f"rpy={format_xml_vector(touch_sensor_config.site_rpy)}, "
             f"size={format_xml_vector(touch_sensor_config.site_size_xyz)}"
         )
+
+
+def add_gripper_tcp_site(robot_mjcf_path: Path) -> None:
+    if not ADD_GENERATED_GRIPPER:
+        print("[INFO] No generated gripper TCP site configured.")
+        return
+
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    gripper_body_element = find_single_body_element(mujoco_element, GRIPPER_BODY_LINK_NAME)
+
+    ensure_unique_named_element_global(
+        mujoco_element=mujoco_element,
+        tag_name="site",
+        element_name=GRIPPER_TCP_SITE_NAME,
+        allowed_parent=gripper_body_element,
+    )
+
+    site_element = get_direct_child_by_name(gripper_body_element, "site", GRIPPER_TCP_SITE_NAME)
+    if site_element is None:
+        site_element = ElementTree.SubElement(gripper_body_element, "site")
+
+    set_gripper_tcp_site_attributes(site_element)
+    write_xml(tree, robot_mjcf_path)
+
+    print("[INFO] Added/updated fixed gripper TCP site.")
+    print(
+        f"  {GRIPPER_TCP_SITE_NAME} on body {GRIPPER_BODY_LINK_NAME}: "
+        f"pos={format_xml_vector(get_gripper_tcp_site_pos_xyz())}, "
+        f"z_offset={format_xml_float(GRIPPER_TCP_SITE_Z_OFFSET)}, "
+        f"size={format_xml_vector(GRIPPER_TCP_SITE_SIZE)}"
+    )
 
 
 def add_home_keyframe(robot_mjcf_path: Path) -> None:
@@ -2444,13 +2554,18 @@ def check_mjx_warp(
         print(f"[WARN] MJX-Warp check failed: {exception}")
 
 
-# Write the smallest useful scene wrapper around the converted robot.
-def write_scene_xml(output_dir: Path, model_name: str) -> Path:
-    scene_xml_path = output_dir / "scene.xml"
+def write_scene_text(scene_xml_path: Path, scene_xml: str) -> Path:
+    scene_xml_path.write_text(scene_xml, encoding="utf-8")
+    return scene_xml_path
+
+
+# Write the default neutral scene used for visualization and robot diagnostics.
+def write_visualization_scene_xml(output_dir: Path, model_name: str) -> Path:
+    visualization_scene_xml_path = output_dir / "robco_visualization_scene.xml"
     robot_xml_filename = f"{model_name}.xml"
 
-    scene_xml = f"""<?xml version="1.0"?>
-<mujoco model="{model_name}_scene">
+    visualization_scene_xml = f"""<?xml version="1.0"?>
+<mujoco model="{model_name}_visualization_scene">
   <include file="{robot_xml_filename}"/>
 
   <statistic center="0 0 0.4" extent="1.5"/>
@@ -2466,8 +2581,40 @@ def write_scene_xml(output_dir: Path, model_name: str) -> Path:
 </mujoco>
 """
 
-    scene_xml_path.write_text(scene_xml, encoding="utf-8")
-    return scene_xml_path
+    return write_scene_text(visualization_scene_xml_path, visualization_scene_xml)
+
+
+# Write a reach-task scene next to the neutral visualization scene.
+def write_reach_scene_xml(output_dir: Path, model_name: str) -> Path:
+    reach_scene_xml_path = output_dir / "robco_reach_scene.xml"
+    robot_xml_filename = f"{model_name}.xml"
+
+    reach_scene_xml = f"""<?xml version="1.0"?>
+<mujoco model="{model_name}_reach_scene">
+  <include file="{robot_xml_filename}"/>
+
+  <statistic center="0 0 0.4" extent="1.5"/>
+
+  <option iterations="5" ls_iterations="8" integrator="implicitfast">
+    <flag eulerdamp="disable"/>
+  </option>
+
+  <visual>
+    <global azimuth="120" elevation="-20"/>
+  </visual>
+
+  <worldbody>
+    <light name="key_light" pos="0 -1.5 2.5" dir="0 1 -1" directional="true"/>
+    <geom name="floor" type="plane" size="2 2 0.05" rgba="0.8 0.8 0.8 1"/>
+
+    <body name="target" mocap="true" pos="0.45 0.0 0.35">
+      <site name="target_site" type="sphere" size="0.015" rgba="1 0 0 1"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+    return write_scene_text(reach_scene_xml_path, reach_scene_xml)
 
 
 # Keep the CLI explicit because this script will be reused for different modular robots.
@@ -2761,53 +2908,70 @@ def main() -> int:
 
     print("Finished adding gripper touch sites and sensors.")
 
+    add_gripper_tcp_site(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding fixed gripper TCP site.")
+
     add_home_keyframe(
         robot_mjcf_path=robot_mjcf_path,
     )
 
     print("Finished adding home keyframe.")
 
-    scene_xml_path = write_scene_xml(
+    visualization_scene_xml_path = write_visualization_scene_xml(
         output_dir=output_dir,
         model_name=output_name,
     )
 
-    print("Finished writing scene xml.")
+    print("Finished writing visualization scene xml.")
 
-    compiled_scene_model = mujoco.MjModel.from_xml_path(str(scene_xml_path))
+    reach_scene_xml_path = write_reach_scene_xml(
+        output_dir=output_dir,
+        model_name=output_name,
+    )
+
+    print("Finished writing reach scene xml.")
+
+    compiled_visualization_scene_model = mujoco.MjModel.from_xml_path(str(visualization_scene_xml_path))
+    print("Finished compiling visualization scene xml.")
+
+    mujoco.MjModel.from_xml_path(str(reach_scene_xml_path))
+    print("Finished compiling reach scene xml.")
 
     assert_compiled_action_interface(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
     )
 
     print("Finished checking compiled action interface.")
 
     print_compiled_sensor_audit(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
     )
 
     print_used_mesh_vertex_counts(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
     )
 
     print_compiled_geom_audit(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
         collision_mesh_vertex_warning_threshold=args.collision_mesh_vertex_warning_threshold,
     )
 
     print_compiled_body_collision_coverage(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
         max_bodies_to_print=args.max_contact_pairs_to_print,
     )
 
     print_collision_pair_audit(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
         max_pair_examples_to_print=args.max_contact_pairs_to_print,
     )
 
     if not args.skip_contact_sampling:
         contact_sampling_summary = sample_contacts(
-            model=compiled_scene_model,
+            model=compiled_visualization_scene_model,
             random_sample_count=args.contact_random_samples,
             random_seed=args.contact_random_seed,
             max_pairs_to_print=args.max_contact_pairs_to_print,
@@ -2823,18 +2987,20 @@ def main() -> int:
 
     if not args.skip_mjx_check:
         check_mjx_warp(
-            model=compiled_scene_model,
+            model=compiled_visualization_scene_model,
             mjx_warp_naconmax=args.mjx_warp_naconmax,
             mjx_warp_njmax=args.mjx_warp_njmax,
         )
 
     print("[INFO] Generated files:")
-    print(f"  output dir:   {output_dir}")
-    print(f"  cleaned URDF: {cleaned_urdf_path}")
-    print(f"  robot MJCF:   {robot_mjcf_path}")
-    print(f"  scene MJCF:   {scene_xml_path}")
+    print(f"  output dir:            {output_dir}")
+    print(f"  cleaned URDF:          {cleaned_urdf_path}")
+    print(f"  robot MJCF:            {robot_mjcf_path}")
+    print(f"  visualization scene:   {visualization_scene_xml_path}")
+    print(f"  reach scene:           {reach_scene_xml_path}")
     print("[INFO] Inspect with:")
-    print(f" uv run python -m mujoco.viewer --mjcf {scene_xml_path}")
+    print(f"  uv run python -m mujoco.viewer --mjcf {visualization_scene_xml_path}")
+    print(f"  uv run python -m mujoco.viewer --mjcf {reach_scene_xml_path}")
 
     return 0
 
