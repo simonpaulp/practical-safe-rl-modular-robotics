@@ -133,6 +133,14 @@ GRIPPER_TCP_SITE_RGBA = "0 0 1 0.5"
 
 HOME_KEYFRAME_NAME = "home"
 
+# Contact sensors used by the MJX RL environment for collision termination.
+# The self-contact sensor can live in the robot MJCF, the floor-contact sensor references the task/scene floor geom, so it must be
+# injected into scene XML files that include the robot and define geom="floor".
+ROBOT_CONTACT_SUBTREE_BODY_NAME = "joint0"
+FLOOR_GEOM_NAME = "floor"
+ROBOT_SELF_CONTACT_SENSOR_NAME = "robot_self_contact"
+ROBOT_FLOOR_CONTACT_SENSOR_NAME = "robot_floor_contact"
+
 # The sliding finger links still need small non-zero inertials so MuJoCo can
 # simulate them as dynamic slide-joint bodies, but these placeholder masses are
 # kept negligible so they do not materially change the total payload mass.
@@ -232,6 +240,20 @@ class TouchSensorConfig:
     site_rpy: tuple[float, float, float]
     site_size_xyz: tuple[float, float, float]
     site_rgba: str
+
+
+@dataclass(frozen=True)
+class ContactSensorConfig:
+    sensor_name: str
+    subtree1: str | None = None
+    subtree2: str | None = None
+    geom1: str | None = None
+    geom2: str | None = None
+    body1: str | None = None
+    body2: str | None = None
+    data: str = "found"
+    num: int = 1
+    reduce: str = "maxforce"
 
 
 MANUAL_TOOL_COLLISION_OVERRIDES = [
@@ -524,6 +546,44 @@ def get_gripper_touch_sensor_configs() -> tuple[TouchSensorConfig, ...]:
             site_size_xyz=GRIPPER_FINGER_TOUCH_SITE_SIZE_XYZ,
             site_rgba=GRIPPER_FINGER_TOUCH_SITE_RGBA,
         ),
+    )
+
+
+def get_robot_self_contact_sensor_config() -> ContactSensorConfig:
+    return ContactSensorConfig(
+        sensor_name=ROBOT_SELF_CONTACT_SENSOR_NAME,
+        subtree1=ROBOT_CONTACT_SUBTREE_BODY_NAME,
+        subtree2=ROBOT_CONTACT_SUBTREE_BODY_NAME,
+        data="found",
+        num=1,
+        reduce="maxforce",
+    )
+
+
+def get_robot_floor_contact_sensor_config() -> ContactSensorConfig:
+    return ContactSensorConfig(
+        sensor_name=ROBOT_FLOOR_CONTACT_SENSOR_NAME,
+        subtree1=ROBOT_CONTACT_SUBTREE_BODY_NAME,
+        geom2=FLOOR_GEOM_NAME,
+        data="found",
+        num=1,
+        reduce="maxforce",
+    )
+
+
+def get_robot_mjcf_contact_sensor_configs() -> tuple[ContactSensorConfig, ...]:
+    return (get_robot_self_contact_sensor_config(),)
+
+
+def get_scene_contact_sensor_configs() -> tuple[ContactSensorConfig, ...]:
+    return (get_robot_floor_contact_sensor_config(),)
+
+
+def get_required_compiled_scene_sensor_names() -> tuple[str, ...]:
+    gripper_touch_sensor_names = tuple(touch_sensor_config.sensor_name for touch_sensor_config in get_gripper_touch_sensor_configs())
+    return gripper_touch_sensor_names + (
+        ROBOT_SELF_CONTACT_SENSOR_NAME,
+        ROBOT_FLOOR_CONTACT_SENSOR_NAME,
     )
 
 
@@ -1469,6 +1529,130 @@ def add_or_update_touch_sensor(sensor_element: ElementTree.Element, touch_sensor
     touch_element.set("site", touch_sensor_config.site_name)
 
 
+def validate_contact_sensor_config(contact_sensor_config: ContactSensorConfig) -> None:
+    selector_attributes = (
+        contact_sensor_config.subtree1,
+        contact_sensor_config.subtree2,
+        contact_sensor_config.geom1,
+        contact_sensor_config.geom2,
+        contact_sensor_config.body1,
+        contact_sensor_config.body2,
+    )
+    configured_selector_count = sum(selector_attribute is not None for selector_attribute in selector_attributes)
+
+    if configured_selector_count < 2:
+        raise ValueError(
+            f"Contact sensor {contact_sensor_config.sensor_name!r} must configure at least two selector attributes; got {configured_selector_count}."
+        )
+
+    if contact_sensor_config.num < 1:
+        raise ValueError(f"Contact sensor {contact_sensor_config.sensor_name!r} must have num >= 1, got {contact_sensor_config.num}.")
+
+    if not contact_sensor_config.data.strip():
+        raise ValueError(f"Contact sensor {contact_sensor_config.sensor_name!r} has empty data attribute.")
+
+    if not contact_sensor_config.reduce.strip():
+        raise ValueError(f"Contact sensor {contact_sensor_config.sensor_name!r} has empty reduce attribute.")
+
+
+def set_contact_sensor_attributes(contact_element: ElementTree.Element, contact_sensor_config: ContactSensorConfig) -> None:
+    validate_contact_sensor_config(contact_sensor_config)
+
+    contact_element.attrib.clear()
+    contact_element.set("name", contact_sensor_config.sensor_name)
+
+    optional_string_attributes = {
+        "subtree1": contact_sensor_config.subtree1,
+        "subtree2": contact_sensor_config.subtree2,
+        "geom1": contact_sensor_config.geom1,
+        "geom2": contact_sensor_config.geom2,
+        "body1": contact_sensor_config.body1,
+        "body2": contact_sensor_config.body2,
+    }
+
+    for attribute_name, attribute_value in optional_string_attributes.items():
+        if attribute_value is not None:
+            contact_element.set(attribute_name, attribute_value)
+
+    contact_element.set("data", contact_sensor_config.data)
+    contact_element.set("num", str(contact_sensor_config.num))
+    contact_element.set("reduce", contact_sensor_config.reduce)
+
+
+def add_or_update_contact_sensor(sensor_element: ElementTree.Element, contact_sensor_config: ContactSensorConfig) -> None:
+    matching_contact_elements = [
+        contact_element
+        for contact_element in sensor_element.findall("contact")
+        if contact_element.attrib.get("name") == contact_sensor_config.sensor_name
+    ]
+
+    if len(matching_contact_elements) > 1:
+        raise RuntimeError(
+            f"Expected at most one contact sensor named {contact_sensor_config.sensor_name!r}, found {len(matching_contact_elements)}."
+        )
+
+    if matching_contact_elements:
+        contact_element = matching_contact_elements[0]
+    else:
+        contact_element = ElementTree.SubElement(sensor_element, "contact")
+
+    set_contact_sensor_attributes(contact_element, contact_sensor_config)
+
+
+def add_contact_sensors(
+    xml_path: Path,
+    contact_sensor_configs: tuple[ContactSensorConfig, ...],
+    context_name: str,
+) -> None:
+    if not contact_sensor_configs:
+        print(f"[INFO] No contact sensors configured for {context_name}.")
+        return
+
+    tree = ElementTree.parse(xml_path)
+    mujoco_element = tree.getroot()
+    sensor_element = get_or_create_sensor_element(mujoco_element)
+
+    added_or_updated_count = 0
+
+    for contact_sensor_config in contact_sensor_configs:
+        add_or_update_contact_sensor(sensor_element, contact_sensor_config)
+        added_or_updated_count += 1
+
+    write_xml(tree, xml_path)
+
+    print(f"[INFO] Added/updated {added_or_updated_count} contact sensor(s) for {context_name}:")
+    for contact_sensor_config in contact_sensor_configs:
+        selector_parts = []
+        for attribute_name in ("subtree1", "subtree2", "geom1", "geom2", "body1", "body2"):
+            attribute_value = getattr(contact_sensor_config, attribute_name)
+            if attribute_value is not None:
+                selector_parts.append(f"{attribute_name}={attribute_value}")
+
+        print(
+            f"  {contact_sensor_config.sensor_name}: "
+            f"{', '.join(selector_parts)}, "
+            f"data={contact_sensor_config.data}, "
+            f"num={contact_sensor_config.num}, "
+            f"reduce={contact_sensor_config.reduce}"
+        )
+
+
+def add_robot_mjcf_contact_sensors(robot_mjcf_path: Path) -> None:
+    add_contact_sensors(
+        xml_path=robot_mjcf_path,
+        contact_sensor_configs=get_robot_mjcf_contact_sensor_configs(),
+        context_name="robot MJCF",
+    )
+
+
+def add_scene_contact_sensors(scene_xml_path: Path) -> None:
+    add_contact_sensors(
+        xml_path=scene_xml_path,
+        contact_sensor_configs=get_scene_contact_sensor_configs(),
+        context_name=f"scene {scene_xml_path.name}",
+    )
+
+
 def add_gripper_touch_sites_and_sensors(robot_mjcf_path: Path) -> None:
     touch_sensor_configs = get_gripper_touch_sensor_configs()
     if not touch_sensor_configs:
@@ -2312,6 +2496,32 @@ def print_compiled_sensor_audit(model: mujoco.MjModel) -> None:
         sensor_dim = int(model.sensor_dim[sensor_id])
         sensor_adr = int(model.sensor_adr[sensor_id])
         print(f"  sensor[{sensor_id}] {sensor_name}: adr={sensor_adr}, dim={sensor_dim}")
+
+
+def assert_compiled_scene_sensors(
+    model: mujoco.MjModel,
+    required_sensor_names: tuple[str, ...],
+) -> None:
+    if not required_sensor_names:
+        print("[INFO] No required scene sensors configured.")
+        return
+
+    print("[INFO] Required compiled scene sensor check:")
+
+    for sensor_name in required_sensor_names:
+        sensor_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_SENSOR, sensor_name)
+        sensor_dim = int(model.sensor_dim[sensor_id])
+        sensor_adr = int(model.sensor_adr[sensor_id])
+
+        if sensor_dim != 1:
+            raise RuntimeError(f"Required sensor {sensor_name!r} must be scalar for the current RL termination interface, got dim={sensor_dim}.")
+
+        print(f"  {sensor_name}: sensor[{sensor_id}], adr={sensor_adr}, dim={sensor_dim}")
+
+    get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_BODY, ROBOT_CONTACT_SUBTREE_BODY_NAME)
+    get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_GEOM, FLOOR_GEOM_NAME)
+
+    print(f"[INFO] Required contact-sensor references exist: body={ROBOT_CONTACT_SUBTREE_BODY_NAME!r}, geom={FLOOR_GEOM_NAME!r}")
 
 
 # Match the compiled model's actual contact bitmask state.
@@ -3236,6 +3446,12 @@ def main() -> int:
 
     print("Finished adding contact excludes.")
 
+    add_robot_mjcf_contact_sensors(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding robot MJCF contact sensors.")
+
     add_gripper_touch_sites_and_sensors(
         robot_mjcf_path=robot_mjcf_path,
     )
@@ -3261,6 +3477,12 @@ def main() -> int:
 
     print("Finished writing visualization scene xml.")
 
+    add_scene_contact_sensors(
+        scene_xml_path=visualization_scene_xml_path,
+    )
+
+    print("Finished adding visualization scene contact sensors.")
+
     reach_scene_xml_path = write_reach_scene_xml(
         output_dir=output_dir,
         model_name=output_name,
@@ -3268,10 +3490,16 @@ def main() -> int:
 
     print("Finished writing reach scene xml.")
 
+    add_scene_contact_sensors(
+        scene_xml_path=reach_scene_xml_path,
+    )
+
+    print("Finished adding reach scene contact sensors.")
+
     compiled_visualization_scene_model = mujoco.MjModel.from_xml_path(str(visualization_scene_xml_path))
     print("Finished compiling visualization scene xml.")
 
-    mujoco.MjModel.from_xml_path(str(reach_scene_xml_path))
+    compiled_reach_scene_model = mujoco.MjModel.from_xml_path(str(reach_scene_xml_path))
     print("Finished compiling reach scene xml.")
 
     assert_compiled_action_interface(
@@ -3283,6 +3511,20 @@ def main() -> int:
     print_compiled_sensor_audit(
         model=compiled_visualization_scene_model,
     )
+
+    assert_compiled_scene_sensors(
+        model=compiled_visualization_scene_model,
+        required_sensor_names=get_required_compiled_scene_sensor_names(),
+    )
+
+    print("Finished checking compiled visualization scene sensors.")
+
+    assert_compiled_scene_sensors(
+        model=compiled_reach_scene_model,
+        required_sensor_names=get_required_compiled_scene_sensor_names(),
+    )
+
+    print("Finished checking compiled reach scene sensors.")
 
     print_used_mesh_vertex_counts(
         model=compiled_visualization_scene_model,
