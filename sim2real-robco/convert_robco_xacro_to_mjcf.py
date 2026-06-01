@@ -122,7 +122,24 @@ GRIPPER_RIGHT_FINGER_TOUCH_SITE_RPY = (0.0, 0.0, 1.57)
 GRIPPER_FINGER_TOUCH_SITE_SIZE_XYZ = (0.0025, 0.010, 0.025)
 GRIPPER_FINGER_TOUCH_SITE_RGBA = "0 1 0 0.35"
 
+# Fixed MuJoCo-only TCP site attached to the common gripper body frame.
+# It is centered between the two fingers at the nominal symmetric midpoint
+# implied by the current finger-joint origins and touch-site locations, then
+# shifted along the gripper-frame +z axis by this configurable offset.
+GRIPPER_TCP_SITE_NAME = "gripper_tcp_site"
+GRIPPER_TCP_SITE_Z_OFFSET = 0.0
+GRIPPER_TCP_SITE_SIZE = (0.005,)
+GRIPPER_TCP_SITE_RGBA = "0 0 1 0.5"
+
 HOME_KEYFRAME_NAME = "home"
+
+# Contact sensors used by the MJX RL environment for collision termination.
+# The self-contact sensor can live in the robot MJCF, the floor-contact sensor references the task/scene floor geom, so it must be
+# injected into scene XML files that include the robot and define geom="floor".
+ROBOT_CONTACT_SUBTREE_BODY_NAME = "joint0"
+FLOOR_GEOM_NAME = "floor"
+ROBOT_SELF_CONTACT_SENSOR_NAME = "robot_self_contact"
+ROBOT_FLOOR_CONTACT_SENSOR_NAME = "robot_floor_contact"
 
 # The sliding finger links still need small non-zero inertials so MuJoCo can
 # simulate them as dynamic slide-joint bodies, but these placeholder masses are
@@ -179,6 +196,27 @@ class ManualCollisionOverride:
 
 
 @dataclass(frozen=True)
+class RobcoActuatorMetadata:
+    module_name: str
+    module_type: str
+    rated_torque: float
+    peak_torque: float
+    max_velocity: float
+    q_upper_hard: float
+    q_lower_hard: float
+    q_safety_margin: float
+    rated_current: float
+    peak_current: float
+    power: float
+    gear_ratio: float
+    motor_inertia: float
+    friction_coulomb: float
+    friction_viscous: float
+    motor_encoder_resolution: int
+    link_encoder_resolution: int
+
+
+@dataclass(frozen=True)
 class JointControlConfig:
     actuator_kp: float
     actuator_dampratio: float
@@ -188,6 +226,9 @@ class JointControlConfig:
     joint_frictionloss: float
     joint_armature: float
     joint_actuatorfrcrange: tuple[float, float] | None
+    joint_hard_range: tuple[float, float] | None = None
+    joint_velocity_limit: float | None = None
+    robco_actuator_metadata: RobcoActuatorMetadata | None = None
 
 
 @dataclass(frozen=True)
@@ -199,6 +240,20 @@ class TouchSensorConfig:
     site_rpy: tuple[float, float, float]
     site_size_xyz: tuple[float, float, float]
     site_rgba: str
+
+
+@dataclass(frozen=True)
+class ContactSensorConfig:
+    sensor_name: str
+    subtree1: str | None = None
+    subtree2: str | None = None
+    geom1: str | None = None
+    geom2: str | None = None
+    body1: str | None = None
+    body2: str | None = None
+    data: str = "found"
+    num: int = 1
+    reduce: str = "maxforce"
 
 
 MANUAL_TOOL_COLLISION_OVERRIDES = [
@@ -214,6 +269,173 @@ MANUAL_TOOL_COLLISION_OVERRIDES = [
         ),
     ),
 ]
+
+# RobCo actuator metadata, intentionally updates only actuator/joint-side properties:
+#   - output-side torque limits
+#   - output-side passive Coulomb/viscous friction
+#   - reflected motor inertia as MuJoCo joint armature
+#   - hard joint range and safe controller range
+# Link masses, centers of mass, and inertias are left untouched because the source meshes/primitive link data already cover them in the current pipeline.
+# MuJoCo position actuators do not directly enforce a maximum joint velocity. The max_velocity values are therefore stored as custom metadata for the MJX
+# environment/control wrapper to consume later, e.g. by rate-limiting target position changes: abs(q_target_t - q_target_{t-1}) <= max_velocity * dt.
+ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE = "peak_torque"
+# Update this based on what CRIP uses!
+ROBCO_POSITION_SERVO_KP = 100.0
+ROBCO_POSITION_SERVO_DAMPRATIO = 1.0
+
+ROBCO_ACTUATOR_CUSTOM_NUMERIC_FIELD_NAMES: tuple[str, ...] = (
+    "rated_torque",
+    "peak_torque",
+    "selected_torque_limit",
+    "max_velocity",
+    "q_lower_hard",
+    "q_upper_hard",
+    "q_lower_safe",
+    "q_upper_safe",
+    "q_safety_margin",
+    "gear_ratio",
+    "motor_inertia",
+    "reflected_motor_inertia",
+    "friction_coulomb",
+    "friction_viscous",
+    "rated_current",
+    "peak_current",
+    "power",
+    "motor_encoder_resolution",
+    "link_encoder_resolution",
+)
+
+ROBCO_D86_B_ACTUATOR_METADATA = RobcoActuatorMetadata(
+    module_name="D86-B",
+    module_type="Drive",
+    rated_torque=44.5,
+    peak_torque=104.0,
+    max_velocity=5.60,
+    q_upper_hard=6.2832,
+    q_lower_hard=-6.2832,
+    q_safety_margin=1.5708,
+    rated_current=7.632,
+    peak_current=24.70,
+    power=462.0,
+    gear_ratio=101.0,
+    motor_inertia=6.473e-5,
+    friction_coulomb=2.0,
+    friction_viscous=2.0,
+    motor_encoder_resolution=524288,
+    link_encoder_resolution=524288,
+)
+
+ROBCO_D116_C_ACTUATOR_METADATA = RobcoActuatorMetadata(
+    module_name="D116-C",
+    module_type="Drive",
+    rated_torque=116.7,
+    peak_torque=246.0,
+    max_velocity=4.5,
+    q_upper_hard=6.2832,
+    q_lower_hard=-6.2832,
+    q_safety_margin=1.5708,
+    rated_current=15.529,
+    peak_current=59.10,
+    power=817.0,
+    gear_ratio=101.0,
+    motor_inertia=25.867e-5,
+    friction_coulomb=4.0,
+    friction_viscous=4.0,
+    motor_encoder_resolution=1048576,
+    link_encoder_resolution=1048576,
+)
+
+ROBCO_BD116_C_ACTUATOR_METADATA = RobcoActuatorMetadata(
+    module_name="BD116-C",
+    module_type="BaseDrive",
+    rated_torque=116.7,
+    peak_torque=246.0,
+    max_velocity=4.5,
+    q_upper_hard=6.2832,
+    q_lower_hard=-6.2832,
+    q_safety_margin=1.5708,
+    rated_current=15.529,
+    peak_current=59.10,
+    power=817.0,
+    gear_ratio=101.0,
+    motor_inertia=25.867e-5,
+    friction_coulomb=4.0,
+    friction_viscous=4.0,
+    motor_encoder_resolution=1048576,
+    link_encoder_resolution=1048576,
+)
+
+ROBCO_ACTUATOR_METADATA_BY_ARM_JOINT_NAME: dict[str, RobcoActuatorMetadata] = {
+    "joint0_joint": ROBCO_BD116_C_ACTUATOR_METADATA,
+    "joint1_joint": ROBCO_D116_C_ACTUATOR_METADATA,
+    "joint2_joint": ROBCO_D86_B_ACTUATOR_METADATA,
+    "joint3_joint": ROBCO_D86_B_ACTUATOR_METADATA,
+    "joint4_joint": ROBCO_D86_B_ACTUATOR_METADATA,
+    "joint5_joint": ROBCO_D86_B_ACTUATOR_METADATA,
+}
+
+
+def get_robco_reflected_motor_inertia(metadata: RobcoActuatorMetadata) -> float:
+    # The JSON gives motor inertia separately from the gear ratio. Since MuJoCo's
+    # hinge coordinate is the output/link-side joint angle, motor rotor inertia
+    # is reflected to the output by J_reflected = J_motor * ratio^2.
+    return metadata.motor_inertia * metadata.gear_ratio * metadata.gear_ratio
+
+
+def get_robco_safe_joint_range(metadata: RobcoActuatorMetadata) -> tuple[float, float]:
+    lower_safe = metadata.q_lower_hard + metadata.q_safety_margin
+    upper_safe = metadata.q_upper_hard - metadata.q_safety_margin
+
+    if lower_safe >= upper_safe:
+        raise ValueError(
+            f"Invalid safe joint range for {metadata.module_name}: "
+            f"hard=({metadata.q_lower_hard}, {metadata.q_upper_hard}), "
+            f"margin={metadata.q_safety_margin}"
+        )
+
+    return lower_safe, upper_safe
+
+
+def get_robco_hard_joint_range(metadata: RobcoActuatorMetadata) -> tuple[float, float]:
+    if metadata.q_lower_hard >= metadata.q_upper_hard:
+        raise ValueError(f"Invalid hard joint range for {metadata.module_name}: ({metadata.q_lower_hard}, {metadata.q_upper_hard})")
+
+    return metadata.q_lower_hard, metadata.q_upper_hard
+
+
+def get_robco_selected_torque_limit(metadata: RobcoActuatorMetadata) -> float:
+    if ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE == "rated_torque":
+        return metadata.rated_torque
+
+    if ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE == "peak_torque":
+        return metadata.peak_torque
+
+    raise ValueError(
+        f"ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE must be either 'rated_torque' or 'peak_torque', got {ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE!r}."
+    )
+
+
+def build_robco_drive_joint_control_config(metadata: RobcoActuatorMetadata) -> JointControlConfig:
+    torque_limit = get_robco_selected_torque_limit(metadata)
+
+    return JointControlConfig(
+        actuator_kp=ROBCO_POSITION_SERVO_KP,
+        actuator_dampratio=ROBCO_POSITION_SERVO_DAMPRATIO,
+        actuator_ctrlrange=get_robco_safe_joint_range(metadata),
+        actuator_forcerange=(-torque_limit, torque_limit),
+        joint_damping=metadata.friction_viscous,
+        joint_frictionloss=metadata.friction_coulomb,
+        joint_armature=get_robco_reflected_motor_inertia(metadata),
+        joint_actuatorfrcrange=(-torque_limit, torque_limit),
+        joint_hard_range=get_robco_hard_joint_range(metadata),
+        joint_velocity_limit=metadata.max_velocity,
+        robco_actuator_metadata=metadata,
+    )
+
+
+ROBCO_JOINT_CONTROL_CONFIG_BY_NAME: dict[str, JointControlConfig] = {
+    joint_name: build_robco_drive_joint_control_config(metadata) for joint_name, metadata in ROBCO_ACTUATOR_METADATA_BY_ARM_JOINT_NAME.items()
+}
 
 # These values intentionally live in code rather than runtime args so that a
 # generated robot is reproducible from the script alone. Replace the defaults or
@@ -241,6 +463,7 @@ DEFAULT_JOINT_CONTROL_CONFIG = JointControlConfig(
 # DEFAULT_JOINT_CONTROL_CONFIG. Keep controller parameters in the actuator
 # fields and passive/mechanical parameters in the joint fields.
 JOINT_CONTROL_CONFIG_BY_NAME: dict[str, JointControlConfig] = {
+    **ROBCO_JOINT_CONTROL_CONFIG_BY_NAME,
     GRIPPER_LEFT_FINGER_JOINT_NAME: JointControlConfig(
         actuator_kp=2000.0,
         actuator_dampratio=1.0,
@@ -326,6 +549,44 @@ def get_gripper_touch_sensor_configs() -> tuple[TouchSensorConfig, ...]:
     )
 
 
+def get_robot_self_contact_sensor_config() -> ContactSensorConfig:
+    return ContactSensorConfig(
+        sensor_name=ROBOT_SELF_CONTACT_SENSOR_NAME,
+        subtree1=ROBOT_CONTACT_SUBTREE_BODY_NAME,
+        subtree2=ROBOT_CONTACT_SUBTREE_BODY_NAME,
+        data="found",
+        num=1,
+        reduce="maxforce",
+    )
+
+
+def get_robot_floor_contact_sensor_config() -> ContactSensorConfig:
+    return ContactSensorConfig(
+        sensor_name=ROBOT_FLOOR_CONTACT_SENSOR_NAME,
+        subtree1=ROBOT_CONTACT_SUBTREE_BODY_NAME,
+        geom2=FLOOR_GEOM_NAME,
+        data="found",
+        num=1,
+        reduce="maxforce",
+    )
+
+
+def get_robot_mjcf_contact_sensor_configs() -> tuple[ContactSensorConfig, ...]:
+    return (get_robot_self_contact_sensor_config(),)
+
+
+def get_scene_contact_sensor_configs() -> tuple[ContactSensorConfig, ...]:
+    return (get_robot_floor_contact_sensor_config(),)
+
+
+def get_required_compiled_scene_sensor_names() -> tuple[str, ...]:
+    gripper_touch_sensor_names = tuple(touch_sensor_config.sensor_name for touch_sensor_config in get_gripper_touch_sensor_configs())
+    return gripper_touch_sensor_names + (
+        ROBOT_SELF_CONTACT_SENSOR_NAME,
+        ROBOT_FLOOR_CONTACT_SENSOR_NAME,
+    )
+
+
 # Fail loudly when the xacro no longer matches the explicit movable-joint contract.
 def get_ordered_movable_joint_names(joint_limits: dict[str, dict[str, float | None]]) -> list[str]:
     available_joint_names = set(joint_limits)
@@ -389,6 +650,67 @@ def format_xml_range(value_range: tuple[float, float]) -> str:
 
 def format_xml_vector(values: tuple[float, ...]) -> str:
     return " ".join(format_xml_float(value) for value in values)
+
+
+def add_xyz_vectors(
+    first_xyz: tuple[float, float, float],
+    second_xyz: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    return (
+        first_xyz[0] + second_xyz[0],
+        first_xyz[1] + second_xyz[1],
+        first_xyz[2] + second_xyz[2],
+    )
+
+
+def rotate_xyz_by_rpy(
+    xyz: tuple[float, float, float],
+    rpy: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    x, y, z = xyz
+    roll, pitch, yaw = rpy
+
+    cr = math.cos(roll)
+    sr = math.sin(roll)
+    cp = math.cos(pitch)
+    sp = math.sin(pitch)
+    cy = math.cos(yaw)
+    sy = math.sin(yaw)
+
+    rotated_x = cy * cp * x + (cy * sp * sr - sy * cr) * y + (cy * sp * cr + sy * sr) * z
+    rotated_y = sy * cp * x + (sy * sp * sr + cy * cr) * y + (sy * sp * cr - cy * sr) * z
+    rotated_z = -sp * x + cp * sr * y + cp * cr * z
+
+    return rotated_x, rotated_y, rotated_z
+
+
+def get_gripper_tcp_site_pos_xyz() -> tuple[float, float, float]:
+    left_touch_site_in_gripper_xyz = add_xyz_vectors(
+        GRIPPER_LEFT_FINGER_JOINT_ORIGIN_XYZ,
+        rotate_xyz_by_rpy(
+            xyz=GRIPPER_LEFT_FINGER_TOUCH_SITE_POS_XYZ,
+            rpy=GRIPPER_LEFT_FINGER_JOINT_ORIGIN_RPY,
+        ),
+    )
+    right_touch_site_in_gripper_xyz = add_xyz_vectors(
+        GRIPPER_RIGHT_FINGER_JOINT_ORIGIN_XYZ,
+        rotate_xyz_by_rpy(
+            xyz=GRIPPER_RIGHT_FINGER_TOUCH_SITE_POS_XYZ,
+            rpy=GRIPPER_RIGHT_FINGER_JOINT_ORIGIN_RPY,
+        ),
+    )
+
+    midpoint_xyz = (
+        0.5 * (left_touch_site_in_gripper_xyz[0] + right_touch_site_in_gripper_xyz[0]),
+        0.5 * (left_touch_site_in_gripper_xyz[1] + right_touch_site_in_gripper_xyz[1]),
+        0.5 * (left_touch_site_in_gripper_xyz[2] + right_touch_site_in_gripper_xyz[2]),
+    )
+
+    return (
+        midpoint_xyz[0],
+        midpoint_xyz[1],
+        midpoint_xyz[2] + GRIPPER_TCP_SITE_Z_OFFSET,
+    )
 
 
 def rpy_to_quat_wxyz(rpy: tuple[float, float, float]) -> tuple[float, float, float, float]:
@@ -1105,6 +1427,42 @@ def get_or_create_keyframe_element(mujoco_element: ElementTree.Element) -> Eleme
     return keyframe_element
 
 
+def get_or_create_custom_element(mujoco_element: ElementTree.Element) -> ElementTree.Element:
+    existing_custom_element = mujoco_element.find("custom")
+    if existing_custom_element is not None:
+        return existing_custom_element
+
+    custom_element = ElementTree.Element("custom")
+    insert_index = len(mujoco_element)
+
+    for index, child_element in enumerate(list(mujoco_element)):
+        if child_element.tag in {"asset", "worldbody", "contact", "actuator", "sensor", "keyframe"}:
+            insert_index = index
+            break
+
+    mujoco_element.insert(insert_index, custom_element)
+    return custom_element
+
+
+def get_or_create_custom_numeric_element(
+    custom_element: ElementTree.Element,
+    numeric_name: str,
+) -> ElementTree.Element:
+    matching_numeric_elements = [
+        numeric_element for numeric_element in custom_element.findall("numeric") if numeric_element.attrib.get("name") == numeric_name
+    ]
+
+    if len(matching_numeric_elements) > 1:
+        raise RuntimeError(f"Expected at most one custom numeric named {numeric_name!r}, found {len(matching_numeric_elements)}.")
+
+    if matching_numeric_elements:
+        return matching_numeric_elements[0]
+
+    numeric_element = ElementTree.SubElement(custom_element, "numeric")
+    numeric_element.set("name", numeric_name)
+    return numeric_element
+
+
 def find_single_body_element(mujoco_element: ElementTree.Element, body_name: str) -> ElementTree.Element:
     matching_body_elements = [body_element for body_element in mujoco_element.findall(".//body") if body_element.attrib.get("name") == body_name]
 
@@ -1146,6 +1504,14 @@ def set_site_attributes(site_element: ElementTree.Element, touch_sensor_config: 
     site_element.set("rgba", touch_sensor_config.site_rgba)
 
 
+def set_gripper_tcp_site_attributes(site_element: ElementTree.Element) -> None:
+    site_element.set("name", GRIPPER_TCP_SITE_NAME)
+    site_element.set("type", "sphere")
+    site_element.set("pos", format_xml_vector(get_gripper_tcp_site_pos_xyz()))
+    site_element.set("size", format_xml_vector(GRIPPER_TCP_SITE_SIZE))
+    site_element.set("rgba", GRIPPER_TCP_SITE_RGBA)
+
+
 def add_or_update_touch_sensor(sensor_element: ElementTree.Element, touch_sensor_config: TouchSensorConfig) -> None:
     matching_touch_elements = [
         touch_element for touch_element in sensor_element.findall("touch") if touch_element.attrib.get("name") == touch_sensor_config.sensor_name
@@ -1161,6 +1527,130 @@ def add_or_update_touch_sensor(sensor_element: ElementTree.Element, touch_sensor
 
     touch_element.set("name", touch_sensor_config.sensor_name)
     touch_element.set("site", touch_sensor_config.site_name)
+
+
+def validate_contact_sensor_config(contact_sensor_config: ContactSensorConfig) -> None:
+    selector_attributes = (
+        contact_sensor_config.subtree1,
+        contact_sensor_config.subtree2,
+        contact_sensor_config.geom1,
+        contact_sensor_config.geom2,
+        contact_sensor_config.body1,
+        contact_sensor_config.body2,
+    )
+    configured_selector_count = sum(selector_attribute is not None for selector_attribute in selector_attributes)
+
+    if configured_selector_count < 2:
+        raise ValueError(
+            f"Contact sensor {contact_sensor_config.sensor_name!r} must configure at least two selector attributes; got {configured_selector_count}."
+        )
+
+    if contact_sensor_config.num < 1:
+        raise ValueError(f"Contact sensor {contact_sensor_config.sensor_name!r} must have num >= 1, got {contact_sensor_config.num}.")
+
+    if not contact_sensor_config.data.strip():
+        raise ValueError(f"Contact sensor {contact_sensor_config.sensor_name!r} has empty data attribute.")
+
+    if not contact_sensor_config.reduce.strip():
+        raise ValueError(f"Contact sensor {contact_sensor_config.sensor_name!r} has empty reduce attribute.")
+
+
+def set_contact_sensor_attributes(contact_element: ElementTree.Element, contact_sensor_config: ContactSensorConfig) -> None:
+    validate_contact_sensor_config(contact_sensor_config)
+
+    contact_element.attrib.clear()
+    contact_element.set("name", contact_sensor_config.sensor_name)
+
+    optional_string_attributes = {
+        "subtree1": contact_sensor_config.subtree1,
+        "subtree2": contact_sensor_config.subtree2,
+        "geom1": contact_sensor_config.geom1,
+        "geom2": contact_sensor_config.geom2,
+        "body1": contact_sensor_config.body1,
+        "body2": contact_sensor_config.body2,
+    }
+
+    for attribute_name, attribute_value in optional_string_attributes.items():
+        if attribute_value is not None:
+            contact_element.set(attribute_name, attribute_value)
+
+    contact_element.set("data", contact_sensor_config.data)
+    contact_element.set("num", str(contact_sensor_config.num))
+    contact_element.set("reduce", contact_sensor_config.reduce)
+
+
+def add_or_update_contact_sensor(sensor_element: ElementTree.Element, contact_sensor_config: ContactSensorConfig) -> None:
+    matching_contact_elements = [
+        contact_element
+        for contact_element in sensor_element.findall("contact")
+        if contact_element.attrib.get("name") == contact_sensor_config.sensor_name
+    ]
+
+    if len(matching_contact_elements) > 1:
+        raise RuntimeError(
+            f"Expected at most one contact sensor named {contact_sensor_config.sensor_name!r}, found {len(matching_contact_elements)}."
+        )
+
+    if matching_contact_elements:
+        contact_element = matching_contact_elements[0]
+    else:
+        contact_element = ElementTree.SubElement(sensor_element, "contact")
+
+    set_contact_sensor_attributes(contact_element, contact_sensor_config)
+
+
+def add_contact_sensors(
+    xml_path: Path,
+    contact_sensor_configs: tuple[ContactSensorConfig, ...],
+    context_name: str,
+) -> None:
+    if not contact_sensor_configs:
+        print(f"[INFO] No contact sensors configured for {context_name}.")
+        return
+
+    tree = ElementTree.parse(xml_path)
+    mujoco_element = tree.getroot()
+    sensor_element = get_or_create_sensor_element(mujoco_element)
+
+    added_or_updated_count = 0
+
+    for contact_sensor_config in contact_sensor_configs:
+        add_or_update_contact_sensor(sensor_element, contact_sensor_config)
+        added_or_updated_count += 1
+
+    write_xml(tree, xml_path)
+
+    print(f"[INFO] Added/updated {added_or_updated_count} contact sensor(s) for {context_name}:")
+    for contact_sensor_config in contact_sensor_configs:
+        selector_parts = []
+        for attribute_name in ("subtree1", "subtree2", "geom1", "geom2", "body1", "body2"):
+            attribute_value = getattr(contact_sensor_config, attribute_name)
+            if attribute_value is not None:
+                selector_parts.append(f"{attribute_name}={attribute_value}")
+
+        print(
+            f"  {contact_sensor_config.sensor_name}: "
+            f"{', '.join(selector_parts)}, "
+            f"data={contact_sensor_config.data}, "
+            f"num={contact_sensor_config.num}, "
+            f"reduce={contact_sensor_config.reduce}"
+        )
+
+
+def add_robot_mjcf_contact_sensors(robot_mjcf_path: Path) -> None:
+    add_contact_sensors(
+        xml_path=robot_mjcf_path,
+        contact_sensor_configs=get_robot_mjcf_contact_sensor_configs(),
+        context_name="robot MJCF",
+    )
+
+
+def add_scene_contact_sensors(scene_xml_path: Path) -> None:
+    add_contact_sensors(
+        xml_path=scene_xml_path,
+        contact_sensor_configs=get_scene_contact_sensor_configs(),
+        context_name=f"scene {scene_xml_path.name}",
+    )
 
 
 def add_gripper_touch_sites_and_sensors(robot_mjcf_path: Path) -> None:
@@ -1207,6 +1697,38 @@ def add_gripper_touch_sites_and_sensors(robot_mjcf_path: Path) -> None:
             f"rpy={format_xml_vector(touch_sensor_config.site_rpy)}, "
             f"size={format_xml_vector(touch_sensor_config.site_size_xyz)}"
         )
+
+
+def add_gripper_tcp_site(robot_mjcf_path: Path) -> None:
+    if not ADD_GENERATED_GRIPPER:
+        print("[INFO] No generated gripper TCP site configured.")
+        return
+
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    gripper_body_element = find_single_body_element(mujoco_element, GRIPPER_BODY_LINK_NAME)
+
+    ensure_unique_named_element_global(
+        mujoco_element=mujoco_element,
+        tag_name="site",
+        element_name=GRIPPER_TCP_SITE_NAME,
+        allowed_parent=gripper_body_element,
+    )
+
+    site_element = get_direct_child_by_name(gripper_body_element, "site", GRIPPER_TCP_SITE_NAME)
+    if site_element is None:
+        site_element = ElementTree.SubElement(gripper_body_element, "site")
+
+    set_gripper_tcp_site_attributes(site_element)
+    write_xml(tree, robot_mjcf_path)
+
+    print("[INFO] Added/updated fixed gripper TCP site.")
+    print(
+        f"  {GRIPPER_TCP_SITE_NAME} on body {GRIPPER_BODY_LINK_NAME}: "
+        f"pos={format_xml_vector(get_gripper_tcp_site_pos_xyz())}, "
+        f"z_offset={format_xml_float(GRIPPER_TCP_SITE_Z_OFFSET)}, "
+        f"size={format_xml_vector(GRIPPER_TCP_SITE_SIZE)}"
+    )
 
 
 def add_home_keyframe(robot_mjcf_path: Path) -> None:
@@ -1312,16 +1834,19 @@ def get_movable_joint_limits(cleaned_urdf_path: Path) -> dict[str, dict[str, flo
         lower = None
         upper = None
         effort = None
+        velocity = None
 
         if limit_element is not None:
             lower = parse_float(limit_element.attrib.get("lower"))
             upper = parse_float(limit_element.attrib.get("upper"))
             effort = parse_float(limit_element.attrib.get("effort"))
+            velocity = parse_float(limit_element.attrib.get("velocity"))
 
         joint_limits[joint_name] = {
             "lower": lower,
             "upper": upper,
             "effort": effort,
+            "velocity": velocity,
         }
 
     return joint_limits
@@ -1380,6 +1905,13 @@ def validate_joint_control_config(
 
     if config.joint_actuatorfrcrange is not None:
         validate_range(joint_name, "joint_actuatorfrcrange", config.joint_actuatorfrcrange, allow_equal=False)
+
+    if config.joint_hard_range is not None:
+        validate_range(joint_name, "joint_hard_range", config.joint_hard_range, allow_equal=False)
+
+    if config.joint_velocity_limit is not None:
+        if not math.isfinite(config.joint_velocity_limit) or config.joint_velocity_limit <= 0.0:
+            raise ValueError(f"joint_velocity_limit for joint {joint_name!r} must be finite and positive: {config.joint_velocity_limit}")
 
 
 def resolve_actuator_ctrlrange(
@@ -1476,6 +2008,10 @@ def apply_joint_dynamics_and_limits(
 
         # Passive/mechanical properties belong on <joint> because they affect
         # the DOF independently of the particular actuator/controller used.
+        if config.joint_hard_range is not None:
+            joint_element.set("range", format_xml_range(config.joint_hard_range))
+            joint_element.set("limited", "true")
+
         joint_element.set("damping", format_xml_float(config.joint_damping))
         joint_element.set("frictionloss", format_xml_float(config.joint_frictionloss))
         joint_element.set("armature", format_xml_float(config.joint_armature))
@@ -1556,6 +2092,92 @@ def add_position_actuators(
         print("[INFO] Auxiliary gripper actuators:")
         for actuator_name in get_expected_actuator_names()[len(CANONICAL_ARM_JOINT_NAMES) :]:
             print(f"  {actuator_name}")
+
+
+def get_robco_actuator_custom_numeric_data(config: JointControlConfig) -> tuple[float, ...]:
+    metadata = config.robco_actuator_metadata
+    if metadata is None:
+        raise ValueError("Cannot build RobCo actuator custom numeric data without metadata.")
+
+    q_lower_safe, q_upper_safe = get_robco_safe_joint_range(metadata)
+
+    return (
+        metadata.rated_torque,
+        metadata.peak_torque,
+        get_robco_selected_torque_limit(metadata),
+        metadata.max_velocity,
+        metadata.q_lower_hard,
+        metadata.q_upper_hard,
+        q_lower_safe,
+        q_upper_safe,
+        metadata.q_safety_margin,
+        metadata.gear_ratio,
+        metadata.motor_inertia,
+        get_robco_reflected_motor_inertia(metadata),
+        metadata.friction_coulomb,
+        metadata.friction_viscous,
+        metadata.rated_current,
+        metadata.peak_current,
+        metadata.power,
+        float(metadata.motor_encoder_resolution),
+        float(metadata.link_encoder_resolution),
+    )
+
+
+def add_robco_actuator_metadata_custom_numerics(robot_mjcf_path: Path) -> None:
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    custom_element = get_or_create_custom_element(mujoco_element)
+
+    added_or_updated_count = 0
+
+    for joint_name in CANONICAL_ARM_JOINT_NAMES:
+        config = get_joint_control_config(joint_name)
+        metadata = config.robco_actuator_metadata
+        if metadata is None:
+            continue
+
+        validate_joint_control_config(joint_name, config)
+
+        numeric_name = f"{joint_name}_robco_actuator_metadata"
+        numeric_element = get_or_create_custom_numeric_element(custom_element, numeric_name)
+        numeric_element.set("data", format_xml_vector(get_robco_actuator_custom_numeric_data(config)))
+        added_or_updated_count += 1
+
+    if added_or_updated_count > 0:
+        write_xml(tree, robot_mjcf_path)
+
+    print(f"[INFO] Added/updated {added_or_updated_count} RobCo actuator metadata custom numeric block(s).")
+    print("[INFO] RobCo actuator custom numeric field order:")
+    for field_index, field_name in enumerate(ROBCO_ACTUATOR_CUSTOM_NUMERIC_FIELD_NAMES):
+        print(f"  data[{field_index}] -> {field_name}")
+
+    print("[INFO] Configured RobCo arm actuator model:")
+    print(f"  torque limit source: {ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE}")
+    print("  max_velocity is stored as metadata only; enforce it in the MJX control wrapper if needed.")
+
+    for joint_name in CANONICAL_ARM_JOINT_NAMES:
+        config = get_joint_control_config(joint_name)
+        metadata = config.robco_actuator_metadata
+        if metadata is None:
+            continue
+
+        q_lower_safe, q_upper_safe = get_robco_safe_joint_range(metadata)
+        selected_torque_limit = get_robco_selected_torque_limit(metadata)
+        reflected_motor_inertia = get_robco_reflected_motor_inertia(metadata)
+
+        print(
+            f"  {joint_name}: module={metadata.module_name}, "
+            f"torque_limit=±{format_xml_float(selected_torque_limit)} Nm, "
+            f"rated=±{format_xml_float(metadata.rated_torque)} Nm, "
+            f"peak=±{format_xml_float(metadata.peak_torque)} Nm, "
+            f"max_velocity={format_xml_float(metadata.max_velocity)} rad/s, "
+            f"hard_range=[{format_xml_float(metadata.q_lower_hard)}, {format_xml_float(metadata.q_upper_hard)}], "
+            f"ctrlrange=[{format_xml_float(q_lower_safe)}, {format_xml_float(q_upper_safe)}], "
+            f"damping={format_xml_float(metadata.friction_viscous)}, "
+            f"frictionloss={format_xml_float(metadata.friction_coulomb)}, "
+            f"armature={format_xml_float(reflected_motor_inertia)}"
+        )
 
 
 # Ensure primitive fitting to mesh assets uses an explicit compiler policy.
@@ -1874,6 +2496,32 @@ def print_compiled_sensor_audit(model: mujoco.MjModel) -> None:
         sensor_dim = int(model.sensor_dim[sensor_id])
         sensor_adr = int(model.sensor_adr[sensor_id])
         print(f"  sensor[{sensor_id}] {sensor_name}: adr={sensor_adr}, dim={sensor_dim}")
+
+
+def assert_compiled_scene_sensors(
+    model: mujoco.MjModel,
+    required_sensor_names: tuple[str, ...],
+) -> None:
+    if not required_sensor_names:
+        print("[INFO] No required scene sensors configured.")
+        return
+
+    print("[INFO] Required compiled scene sensor check:")
+
+    for sensor_name in required_sensor_names:
+        sensor_id = get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_SENSOR, sensor_name)
+        sensor_dim = int(model.sensor_dim[sensor_id])
+        sensor_adr = int(model.sensor_adr[sensor_id])
+
+        if sensor_dim != 1:
+            raise RuntimeError(f"Required sensor {sensor_name!r} must be scalar for the current RL termination interface, got dim={sensor_dim}.")
+
+        print(f"  {sensor_name}: sensor[{sensor_id}], adr={sensor_adr}, dim={sensor_dim}")
+
+    get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_BODY, ROBOT_CONTACT_SUBTREE_BODY_NAME)
+    get_mujoco_id_or_raise(model, mujoco.mjtObj.mjOBJ_GEOM, FLOOR_GEOM_NAME)
+
+    print(f"[INFO] Required contact-sensor references exist: body={ROBOT_CONTACT_SUBTREE_BODY_NAME!r}, geom={FLOOR_GEOM_NAME!r}")
 
 
 # Match the compiled model's actual contact bitmask state.
@@ -2444,13 +3092,18 @@ def check_mjx_warp(
         print(f"[WARN] MJX-Warp check failed: {exception}")
 
 
-# Write the smallest useful scene wrapper around the converted robot.
-def write_scene_xml(output_dir: Path, model_name: str) -> Path:
-    scene_xml_path = output_dir / "scene.xml"
+def write_scene_text(scene_xml_path: Path, scene_xml: str) -> Path:
+    scene_xml_path.write_text(scene_xml, encoding="utf-8")
+    return scene_xml_path
+
+
+# Write the default neutral scene used for visualization and robot diagnostics.
+def write_visualization_scene_xml(output_dir: Path, model_name: str) -> Path:
+    visualization_scene_xml_path = output_dir / "robco_visualization_scene.xml"
     robot_xml_filename = f"{model_name}.xml"
 
-    scene_xml = f"""<?xml version="1.0"?>
-<mujoco model="{model_name}_scene">
+    visualization_scene_xml = f"""<?xml version="1.0"?>
+<mujoco model="{model_name}_visualization_scene">
   <include file="{robot_xml_filename}"/>
 
   <statistic center="0 0 0.4" extent="1.5"/>
@@ -2466,8 +3119,40 @@ def write_scene_xml(output_dir: Path, model_name: str) -> Path:
 </mujoco>
 """
 
-    scene_xml_path.write_text(scene_xml, encoding="utf-8")
-    return scene_xml_path
+    return write_scene_text(visualization_scene_xml_path, visualization_scene_xml)
+
+
+# Write a reach-task scene next to the neutral visualization scene.
+def write_reach_scene_xml(output_dir: Path, model_name: str) -> Path:
+    reach_scene_xml_path = output_dir / "robco_reach_scene.xml"
+    robot_xml_filename = f"{model_name}.xml"
+
+    reach_scene_xml = f"""<?xml version="1.0"?>
+<mujoco model="{model_name}_reach_scene">
+  <include file="{robot_xml_filename}"/>
+
+  <statistic center="0 0 0.4" extent="1.5"/>
+
+  <option iterations="5" ls_iterations="8" integrator="implicitfast">
+    <flag eulerdamp="disable"/>
+  </option>
+
+  <visual>
+    <global azimuth="120" elevation="-20"/>
+  </visual>
+
+  <worldbody>
+    <light name="key_light" pos="0 -1.5 2.5" dir="0 1 -1" directional="true"/>
+    <geom name="floor" type="plane" size="2 2 0.05" rgba="0.8 0.8 0.8 1"/>
+
+    <body name="target" mocap="true" pos="0.45 0.0 0.35">
+      <site name="target_site" type="sphere" size="0.015" rgba="1 0 0 1"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+    return write_scene_text(reach_scene_xml_path, reach_scene_xml)
 
 
 # Keep the CLI explicit because this script will be reused for different modular robots.
@@ -2748,6 +3433,12 @@ def main() -> int:
 
     print("Finished adding position actuators.")
 
+    add_robco_actuator_metadata_custom_numerics(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding RobCo actuator metadata custom numerics.")
+
     add_contact_excludes(
         robot_mjcf_path=robot_mjcf_path,
         contact_excludes=get_requested_contact_excludes(args),
@@ -2755,11 +3446,23 @@ def main() -> int:
 
     print("Finished adding contact excludes.")
 
+    add_robot_mjcf_contact_sensors(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding robot MJCF contact sensors.")
+
     add_gripper_touch_sites_and_sensors(
         robot_mjcf_path=robot_mjcf_path,
     )
 
     print("Finished adding gripper touch sites and sensors.")
+
+    add_gripper_tcp_site(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding fixed gripper TCP site.")
 
     add_home_keyframe(
         robot_mjcf_path=robot_mjcf_path,
@@ -2767,47 +3470,84 @@ def main() -> int:
 
     print("Finished adding home keyframe.")
 
-    scene_xml_path = write_scene_xml(
+    visualization_scene_xml_path = write_visualization_scene_xml(
         output_dir=output_dir,
         model_name=output_name,
     )
 
-    print("Finished writing scene xml.")
+    print("Finished writing visualization scene xml.")
 
-    compiled_scene_model = mujoco.MjModel.from_xml_path(str(scene_xml_path))
+    add_scene_contact_sensors(
+        scene_xml_path=visualization_scene_xml_path,
+    )
+
+    print("Finished adding visualization scene contact sensors.")
+
+    reach_scene_xml_path = write_reach_scene_xml(
+        output_dir=output_dir,
+        model_name=output_name,
+    )
+
+    print("Finished writing reach scene xml.")
+
+    add_scene_contact_sensors(
+        scene_xml_path=reach_scene_xml_path,
+    )
+
+    print("Finished adding reach scene contact sensors.")
+
+    compiled_visualization_scene_model = mujoco.MjModel.from_xml_path(str(visualization_scene_xml_path))
+    print("Finished compiling visualization scene xml.")
+
+    compiled_reach_scene_model = mujoco.MjModel.from_xml_path(str(reach_scene_xml_path))
+    print("Finished compiling reach scene xml.")
 
     assert_compiled_action_interface(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
     )
 
     print("Finished checking compiled action interface.")
 
     print_compiled_sensor_audit(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
     )
 
+    assert_compiled_scene_sensors(
+        model=compiled_visualization_scene_model,
+        required_sensor_names=get_required_compiled_scene_sensor_names(),
+    )
+
+    print("Finished checking compiled visualization scene sensors.")
+
+    assert_compiled_scene_sensors(
+        model=compiled_reach_scene_model,
+        required_sensor_names=get_required_compiled_scene_sensor_names(),
+    )
+
+    print("Finished checking compiled reach scene sensors.")
+
     print_used_mesh_vertex_counts(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
     )
 
     print_compiled_geom_audit(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
         collision_mesh_vertex_warning_threshold=args.collision_mesh_vertex_warning_threshold,
     )
 
     print_compiled_body_collision_coverage(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
         max_bodies_to_print=args.max_contact_pairs_to_print,
     )
 
     print_collision_pair_audit(
-        model=compiled_scene_model,
+        model=compiled_visualization_scene_model,
         max_pair_examples_to_print=args.max_contact_pairs_to_print,
     )
 
     if not args.skip_contact_sampling:
         contact_sampling_summary = sample_contacts(
-            model=compiled_scene_model,
+            model=compiled_visualization_scene_model,
             random_sample_count=args.contact_random_samples,
             random_seed=args.contact_random_seed,
             max_pairs_to_print=args.max_contact_pairs_to_print,
@@ -2823,18 +3563,20 @@ def main() -> int:
 
     if not args.skip_mjx_check:
         check_mjx_warp(
-            model=compiled_scene_model,
+            model=compiled_visualization_scene_model,
             mjx_warp_naconmax=args.mjx_warp_naconmax,
             mjx_warp_njmax=args.mjx_warp_njmax,
         )
 
     print("[INFO] Generated files:")
-    print(f"  output dir:   {output_dir}")
-    print(f"  cleaned URDF: {cleaned_urdf_path}")
-    print(f"  robot MJCF:   {robot_mjcf_path}")
-    print(f"  scene MJCF:   {scene_xml_path}")
+    print(f"  output dir:            {output_dir}")
+    print(f"  cleaned URDF:          {cleaned_urdf_path}")
+    print(f"  robot MJCF:            {robot_mjcf_path}")
+    print(f"  visualization scene:   {visualization_scene_xml_path}")
+    print(f"  reach scene:           {reach_scene_xml_path}")
     print("[INFO] Inspect with:")
-    print(f" uv run python -m mujoco.viewer --mjcf {scene_xml_path}")
+    print(f"  uv run python -m mujoco.viewer --mjcf {visualization_scene_xml_path}")
+    print(f"  uv run python -m mujoco.viewer --mjcf {reach_scene_xml_path}")
 
     return 0
 

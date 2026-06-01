@@ -64,10 +64,44 @@ MJCF scene by running:
 uv run python convert_robco_xacro_to_mjcf.py --xacro-file <YOUR_XACRO_FILE>
 ```
 
+This will produce output files under
+`converted_xacro_files/<YOUR_XACRO_FILE_NAME>/`. Note that files used in
+MuJoCo Playground need to be copied (or symlinked) manually — see
+[Deploying Assets to MuJoCo Playground](#deploying-assets-to-mujoco-playground)
+below.
+
 To inspect a converted scene in the MuJoCo viewer, run:
 
 ```bash
 uv run python -m mujoco.viewer --mjcf sim2real-robco/converted_xacro_files/<MODEL>/scene.xml
+```
+
+#### Deploying Assets to MuJoCo Playground
+
+`sim2real-robco/third_party/mujoco_playground` is the fork used for custom
+environment configurations and definitions. All changes to the RL training
+setup should be made within this fork.
+
+To deploy a converted model into the playground:
+
+First, run the initial setup if not already done:
+
+```bash
+./build-and-run.sh
+```
+
+Then, copy the converted assets into the playground XML directory:
+
+```bash
+cp -r converted_xacro_files/<YOUR_XACRO_FILE_NAME>/** \
+  sim2real-robco/third_party/mujoco_playground/mujoco_playground/_src/manipulation/robco_reach/xmls/
+```
+
+For faster development, you can use a symlink instead:
+
+```bash
+ln -s <REPO_DIR>/converted_xacro_files/<YOUR_XACRO_FILE_NAME> \
+  sim2real-robco/third_party/mujoco_playground/mujoco_playground/_src/manipulation/robco_reach/xmls/
 ```
 
 ### Deployment on the RobCo robot
