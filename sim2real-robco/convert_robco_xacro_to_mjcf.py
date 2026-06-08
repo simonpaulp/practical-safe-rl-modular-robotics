@@ -131,6 +131,47 @@ GRIPPER_TCP_SITE_Z_OFFSET = 0.0
 GRIPPER_TCP_SITE_SIZE = (0.005,)
 GRIPPER_TCP_SITE_RGBA = "0 0 1 0.5"
 
+ADD_GENERATED_WRIST_CAMERA = True
+
+WRIST_CAMERA_PARENT_LINK_NAME = GRIPPER_BODY_LINK_NAME
+WRIST_CAMERA_LINK_NAME = "wrist_camera_mount"
+WRIST_CAMERA_FIXED_JOINT_NAME = "gripper__wrist_camera_mount"
+WRIST_CAMERA_VISUAL_MESH_FILENAME = f"{GENERATED_URDF_RELATIVE_MESH_PREFIX}wrist-camera-mount-assembly.stl"
+
+WRIST_CAMERA_MOUNT_TO_GRIPPER_XYZ = (0.0, 0.0, 0.0)
+WRIST_CAMERA_MOUNT_TO_GRIPPER_RPY = (0.0, 0.0, 0.0)
+
+WRIST_CAMERA_VISUAL_ORIGIN_XYZ = (0.0, 0.0, 0.0)
+WRIST_CAMERA_VISUAL_ORIGIN_RPY = (0.0, 0.0, 0.0)
+
+# The high-resolution STL is visual-only. Collision is intentionally represented
+# by two simple boxes: one for the camera housing and one for the bracket/mount.
+# These are full URDF box sizes.
+WRIST_CAMERA_BODY_COLLISION_BOX_SIZE_XYZ = (0.03, 0.08, 0.07)
+WRIST_CAMERA_BODY_COLLISION_ORIGIN_XYZ = (-0.145, 0.0, 0.03)
+WRIST_CAMERA_BODY_COLLISION_ORIGIN_RPY = (0.0, 0.0, 0.0)
+
+WRIST_CAMERA_MOUNT_COLLISION_BOX_SIZE_XYZ = (0.15, 0.065, 0.02)
+WRIST_CAMERA_MOUNT_COLLISION_ORIGIN_XYZ = (-0.07, 0, 0.01)
+WRIST_CAMERA_MOUNT_COLLISION_ORIGIN_RPY = (0.0, 0.0, 0.0)
+
+WRIST_CAMERA_ASSEMBLY_APPROX_MASS = 0.12
+WRIST_CAMERA_INERTIAL_ORIGIN_XYZ = (0.0, 0.0, -0.015)
+WRIST_CAMERA_INERTIAL_BOX_SIZE_XYZ = (0.080, 0.060, 0.090)
+
+# MuJoCo cameras look along their local -Z axis. With this default rotation,
+# the camera optical axis points along the wrist-camera body-frame +Z axis.
+WRIST_CAMERA_NAME = "wrist_camera"
+WRIST_CAMERA_POS_XYZ = (-0.155, 0.0, 0.055)
+WRIST_CAMERA_RPY = (3.14159, 0.6, 0.0)
+WRIST_CAMERA_FOVY = 87.0
+WRIST_CAMERA_RESOLUTION = (640, 480)
+WRIST_CAMERA_OPTICAL_SITE_NAME = "wrist_camera_optical_site"
+WRIST_CAMERA_OPTICAL_SITE_SIZE = (0.008,)
+WRIST_CAMERA_OPTICAL_SITE_RGBA = "1 0.6 0 0.8"
+
+FIND_OBJECT_CAMPROJECTION_SENSOR_NAME = "object_camprojection"
+
 HOME_KEYFRAME_NAME = "home"
 
 # Contact sensors used by the MJX RL environment for collision termination.
@@ -903,6 +944,53 @@ def build_generated_gripper_fragment_xml() -> str:
 """.strip()
 
 
+def build_generated_wrist_camera_fragment_xml() -> str:
+    camera_ixx, camera_iyy, camera_izz = get_box_inertia_diagonal(
+        mass=WRIST_CAMERA_ASSEMBLY_APPROX_MASS,
+        box_size_xyz=WRIST_CAMERA_INERTIAL_BOX_SIZE_XYZ,
+    )
+
+    return f"""
+<link name="{WRIST_CAMERA_LINK_NAME}">
+  <visual>
+    <origin xyz="{format_xml_vector(WRIST_CAMERA_VISUAL_ORIGIN_XYZ)}" rpy="{format_xml_vector(WRIST_CAMERA_VISUAL_ORIGIN_RPY)}"/>
+    <geometry>
+      <mesh filename="{WRIST_CAMERA_VISUAL_MESH_FILENAME}"/>
+    </geometry>
+  </visual>
+  <collision>
+    <origin xyz="{format_xml_vector(WRIST_CAMERA_BODY_COLLISION_ORIGIN_XYZ)}" rpy="{format_xml_vector(WRIST_CAMERA_BODY_COLLISION_ORIGIN_RPY)}"/>
+    <geometry>
+      <box size="{format_xml_vector(WRIST_CAMERA_BODY_COLLISION_BOX_SIZE_XYZ)}"/>
+    </geometry>
+  </collision>
+  <collision>
+    <origin xyz="{format_xml_vector(WRIST_CAMERA_MOUNT_COLLISION_ORIGIN_XYZ)}" rpy="{format_xml_vector(WRIST_CAMERA_MOUNT_COLLISION_ORIGIN_RPY)}"/>
+    <geometry>
+      <box size="{format_xml_vector(WRIST_CAMERA_MOUNT_COLLISION_BOX_SIZE_XYZ)}"/>
+    </geometry>
+  </collision>
+  <inertial>
+    <origin xyz="{format_xml_vector(WRIST_CAMERA_INERTIAL_ORIGIN_XYZ)}" rpy="0 0 0"/>
+    <mass value="{format_xml_float(WRIST_CAMERA_ASSEMBLY_APPROX_MASS)}"/>
+    <inertia
+      ixx="{format_xml_float(camera_ixx)}"
+      ixy="0"
+      ixz="0"
+      iyy="{format_xml_float(camera_iyy)}"
+      iyz="0"
+      izz="{format_xml_float(camera_izz)}"/>
+  </inertial>
+</link>
+
+<joint name="{WRIST_CAMERA_FIXED_JOINT_NAME}" type="fixed">
+  <origin xyz="{format_xml_vector(WRIST_CAMERA_MOUNT_TO_GRIPPER_XYZ)}" rpy="{format_xml_vector(WRIST_CAMERA_MOUNT_TO_GRIPPER_RPY)}"/>
+  <parent link="{WRIST_CAMERA_PARENT_LINK_NAME}"/>
+  <child link="{WRIST_CAMERA_LINK_NAME}"/>
+</joint>
+""".strip()
+
+
 def append_generated_gripper_attachment(robot_element: ElementTree.Element) -> None:
     if not ADD_GENERATED_GRIPPER:
         print("[INFO] No generated gripper attachment configured.")
@@ -936,6 +1024,32 @@ def append_generated_gripper_attachment(robot_element: ElementTree.Element) -> N
     print(f"[INFO] Added generated gripper attachment under parent link {GRIPPER_PARENT_LINK_NAME!r}.")
     print(f"[INFO] Generated gripper body visual mesh:   {GRIPPER_BODY_VISUAL_MESH_FILENAME}")
     print(f"[INFO] Generated gripper finger visual mesh: {GRIPPER_FINGER_VISUAL_MESH_FILENAME}")
+
+
+def append_generated_wrist_camera_attachment(robot_element: ElementTree.Element) -> None:
+    if not ADD_GENERATED_WRIST_CAMERA:
+        print("[INFO] No generated wrist camera attachment configured.")
+        return
+
+    get_required_urdf_link(robot_element, WRIST_CAMERA_PARENT_LINK_NAME)
+    assert_urdf_name_available(robot_element, "link", WRIST_CAMERA_LINK_NAME)
+    assert_urdf_name_available(robot_element, "joint", WRIST_CAMERA_FIXED_JOINT_NAME)
+
+    fragment_xml = build_generated_wrist_camera_fragment_xml()
+    wrapper_element = ElementTree.fromstring(f"<fragment>{fragment_xml}</fragment>")
+
+    for child_element in list(wrapper_element):
+        tag_without_namespace = get_xml_local_tag(child_element)
+        if tag_without_namespace not in {"link", "joint"}:
+            raise RuntimeError(f"Generated wrist camera URDF fragment contains unsupported top-level tag <{child_element.tag}>.")
+        robot_element.append(child_element)
+
+    print(f"[INFO] Added generated wrist camera attachment under parent link {WRIST_CAMERA_PARENT_LINK_NAME!r}.")
+    print(f"[INFO] Generated wrist camera visual mesh: {WRIST_CAMERA_VISUAL_MESH_FILENAME}")
+    print(
+        f"[INFO] Wrist camera mount transform: xyz={format_xml_vector(WRIST_CAMERA_MOUNT_TO_GRIPPER_XYZ)}, "
+        f"rpy={format_xml_vector(WRIST_CAMERA_MOUNT_TO_GRIPPER_RPY)}"
+    )
 
 
 def remove_empty_mesh_children(geometry_element: ElementTree.Element) -> int:
@@ -1284,6 +1398,9 @@ def write_cleaned_urdf(
         preserve_static_bodies=preserve_static_bodies,
     )
     append_generated_gripper_attachment(
+        robot_element=robot_element,
+    )
+    append_generated_wrist_camera_attachment(
         robot_element=robot_element,
     )
     add_configured_collision_fallbacks_from_visuals(
@@ -1728,6 +1845,70 @@ def add_gripper_tcp_site(robot_mjcf_path: Path) -> None:
         f"pos={format_xml_vector(get_gripper_tcp_site_pos_xyz())}, "
         f"z_offset={format_xml_float(GRIPPER_TCP_SITE_Z_OFFSET)}, "
         f"size={format_xml_vector(GRIPPER_TCP_SITE_SIZE)}"
+    )
+
+
+def add_wrist_camera_and_optical_site(robot_mjcf_path: Path) -> None:
+    if not ADD_GENERATED_WRIST_CAMERA:
+        print("[INFO] No generated wrist camera configured.")
+        return
+
+    tree = ElementTree.parse(robot_mjcf_path)
+    mujoco_element = tree.getroot()
+    wrist_camera_body_element = find_single_body_element(mujoco_element, WRIST_CAMERA_LINK_NAME)
+
+    ensure_unique_named_element_global(
+        mujoco_element=mujoco_element,
+        tag_name="camera",
+        element_name=WRIST_CAMERA_NAME,
+        allowed_parent=wrist_camera_body_element,
+    )
+
+    camera_element = get_direct_child_by_name(wrist_camera_body_element, "camera", WRIST_CAMERA_NAME)
+    if camera_element is None:
+        camera_element = ElementTree.SubElement(wrist_camera_body_element, "camera")
+
+    camera_element.attrib.clear()
+    camera_element.set("name", WRIST_CAMERA_NAME)
+    camera_element.set("pos", format_xml_vector(WRIST_CAMERA_POS_XYZ))
+    camera_element.set("quat", format_xml_quat_from_rpy(WRIST_CAMERA_RPY))
+    camera_element.set("fovy", format_xml_float(WRIST_CAMERA_FOVY))
+    camera_element.set("resolution", format_xml_vector(WRIST_CAMERA_RESOLUTION))
+
+    ensure_unique_named_element_global(
+        mujoco_element=mujoco_element,
+        tag_name="site",
+        element_name=WRIST_CAMERA_OPTICAL_SITE_NAME,
+        allowed_parent=wrist_camera_body_element,
+    )
+
+    optical_site_element = get_direct_child_by_name(wrist_camera_body_element, "site", WRIST_CAMERA_OPTICAL_SITE_NAME)
+    if optical_site_element is None:
+        optical_site_element = ElementTree.SubElement(wrist_camera_body_element, "site")
+
+    optical_site_element.attrib.clear()
+    optical_site_element.set("name", WRIST_CAMERA_OPTICAL_SITE_NAME)
+    optical_site_element.set("type", "sphere")
+    optical_site_element.set("pos", format_xml_vector(WRIST_CAMERA_POS_XYZ))
+    optical_site_element.set("quat", format_xml_quat_from_rpy(WRIST_CAMERA_RPY))
+    optical_site_element.set("size", format_xml_vector(WRIST_CAMERA_OPTICAL_SITE_SIZE))
+    optical_site_element.set("rgba", WRIST_CAMERA_OPTICAL_SITE_RGBA)
+
+    write_xml(tree, robot_mjcf_path)
+
+    print("[INFO] Added/updated wrist camera and optical inspection site.")
+    print(
+        f"  {WRIST_CAMERA_NAME} on body {WRIST_CAMERA_LINK_NAME}: "
+        f"pos={format_xml_vector(WRIST_CAMERA_POS_XYZ)}, "
+        f"rpy={format_xml_vector(WRIST_CAMERA_RPY)}, "
+        f"fovy={format_xml_float(WRIST_CAMERA_FOVY)}, "
+        f"resolution={format_xml_vector(WRIST_CAMERA_RESOLUTION)}"
+    )
+    print(
+        f"  {WRIST_CAMERA_OPTICAL_SITE_NAME} on body {WRIST_CAMERA_LINK_NAME}: "
+        f"pos={format_xml_vector(WRIST_CAMERA_POS_XYZ)}, "
+        f"rpy={format_xml_vector(WRIST_CAMERA_RPY)}, "
+        f"size={format_xml_vector(WRIST_CAMERA_OPTICAL_SITE_SIZE)}"
     )
 
 
@@ -3155,6 +3336,46 @@ def write_reach_scene_xml(output_dir: Path, model_name: str) -> Path:
     return write_scene_text(reach_scene_xml_path, reach_scene_xml)
 
 
+# Write a camera-guided find-object scene. It intentionally mirrors the reach
+# scene structure while replacing the target-only marker with a visible object
+# and a camprojection sensor that projects the object site into the wrist camera.
+def write_find_object_scene_xml(output_dir: Path, model_name: str) -> Path:
+    find_object_scene_xml_path = output_dir / "robco_find_object_scene.xml"
+    robot_xml_filename = f"{model_name}.xml"
+
+    find_object_scene_xml = f"""<?xml version="1.0"?>
+<mujoco model="{model_name}_find_object_scene">
+  <include file="{robot_xml_filename}"/>
+
+  <statistic center="0 0 0.4" extent="1.5"/>
+
+  <option iterations="5" ls_iterations="8" integrator="implicitfast">
+    <flag eulerdamp="disable"/>
+  </option>
+
+  <visual>
+    <global azimuth="120" elevation="-20"/>
+  </visual>
+
+  <worldbody>
+    <light name="key_light" pos="0 -1.5 2.5" dir="0 1 -1" directional="true"/>
+    <geom name="floor" type="plane" size="2 2 0.05" rgba="0.8 0.8 0.8 1"/>
+
+    <body name="object" mocap="true" pos="0.45 0.0 0.35">
+      <geom name="object_geom" type="box" size="0.025 0.025 0.025" rgba="0.9 0.2 0.1 1"/>
+      <site name="object_site" type="sphere" size="0.015" rgba="1 0 0 1"/>
+    </body>
+  </worldbody>
+
+  <sensor>
+    <camprojection name="{FIND_OBJECT_CAMPROJECTION_SENSOR_NAME}" camera="{WRIST_CAMERA_NAME}" site="object_site"/>
+  </sensor>
+</mujoco>
+"""
+
+    return write_scene_text(find_object_scene_xml_path, find_object_scene_xml)
+
+
 # Keep the CLI explicit because this script will be reused for different modular robots.
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Convert a RobCo xacro file into a self-contained MuJoCo MJCF directory.")
@@ -3270,6 +3491,9 @@ def validate_args(args: argparse.Namespace) -> None:
     if args.xacro_file is None:
         raise SystemExit("xacro file path is empty.")
 
+    if args.fuse_static_bodies and (ADD_GENERATED_GRIPPER or ADD_GENERATED_WRIST_CAMERA):
+        raise ValueError("--fuse-static-bodies is not allowed while generated gripper/camera attachments are enabled.")
+
     if args.collision_mesh_vertex_warning_threshold < 0:
         raise ValueError("--collision-mesh-vertex-warning-threshold must be non-negative.")
 
@@ -3322,6 +3546,9 @@ def get_requested_contact_excludes(args: argparse.Namespace) -> list[tuple[str, 
 
     contact_excludes.extend(get_generated_gripper_contact_excludes())
 
+    if ADD_GENERATED_WRIST_CAMERA:
+        contact_excludes.append((GRIPPER_BODY_LINK_NAME, WRIST_CAMERA_LINK_NAME))
+
     for body1, body2 in args.contact_exclude:
         contact_excludes.append((body1, body2))
 
@@ -3331,13 +3558,6 @@ def get_requested_contact_excludes(args: argparse.Namespace) -> list[tuple[str, 
 def main() -> int:
     args = parse_args()
     validate_args(args)
-
-    if args.fuse_static_bodies and ADD_GENERATED_GRIPPER:
-        print(
-            "[WARN] --fuse-static-bodies was requested while the generated gripper attachment is enabled. "
-            "The fixed gripper body may be fused into its parent, which can invalidate body-level "
-            "contact excludes and body collision coverage diagnostics."
-        )
 
     xacro_file_path = args.xacro_file.expanduser().resolve()
     if not xacro_file_path.is_file():
@@ -3464,6 +3684,12 @@ def main() -> int:
 
     print("Finished adding fixed gripper TCP site.")
 
+    add_wrist_camera_and_optical_site(
+        robot_mjcf_path=robot_mjcf_path,
+    )
+
+    print("Finished adding wrist camera and optical inspection site.")
+
     add_home_keyframe(
         robot_mjcf_path=robot_mjcf_path,
     )
@@ -3496,11 +3722,27 @@ def main() -> int:
 
     print("Finished adding reach scene contact sensors.")
 
+    find_object_scene_xml_path = write_find_object_scene_xml(
+        output_dir=output_dir,
+        model_name=output_name,
+    )
+
+    print("Finished writing find_object scene xml.")
+
+    add_scene_contact_sensors(
+        scene_xml_path=find_object_scene_xml_path,
+    )
+
+    print("Finished adding find_object scene contact sensors.")
+
     compiled_visualization_scene_model = mujoco.MjModel.from_xml_path(str(visualization_scene_xml_path))
     print("Finished compiling visualization scene xml.")
 
     compiled_reach_scene_model = mujoco.MjModel.from_xml_path(str(reach_scene_xml_path))
     print("Finished compiling reach scene xml.")
+
+    mujoco.MjModel.from_xml_path(str(find_object_scene_xml_path))
+    print("Finished compiling find_object scene xml.")
 
     assert_compiled_action_interface(
         model=compiled_visualization_scene_model,
@@ -3574,9 +3816,11 @@ def main() -> int:
     print(f"  robot MJCF:            {robot_mjcf_path}")
     print(f"  visualization scene:   {visualization_scene_xml_path}")
     print(f"  reach scene:           {reach_scene_xml_path}")
+    print(f"  find_object scene:     {find_object_scene_xml_path}")
     print("[INFO] Inspect with:")
     print(f"  uv run python -m mujoco.viewer --mjcf {visualization_scene_xml_path}")
     print(f"  uv run python -m mujoco.viewer --mjcf {reach_scene_xml_path}")
+    print(f"  uv run python -m mujoco.viewer --mjcf {find_object_scene_xml_path}")
 
     return 0
 
