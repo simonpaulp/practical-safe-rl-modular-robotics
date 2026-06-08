@@ -3361,7 +3361,7 @@ def write_find_object_scene_xml(output_dir: Path, model_name: str) -> Path:
     <light name="key_light" pos="0 -1.5 2.5" dir="0 1 -1" directional="true"/>
     <geom name="floor" type="plane" size="2 2 0.05" rgba="0.8 0.8 0.8 1"/>
 
-    <body name="object" mocap="true" pos="0.45 0.0 0.35">
+    <body name="object" mocap="true" pos="0.45 0.0 0.15">
       <geom name="object_geom" type="box" size="0.025 0.025 0.025" rgba="0.9 0.2 0.1 1"/>
       <site name="object_site" type="sphere" size="0.015" rgba="1 0 0 1"/>
     </body>
