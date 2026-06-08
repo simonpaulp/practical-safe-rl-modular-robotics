@@ -171,6 +171,8 @@ WRIST_CAMERA_OPTICAL_SITE_SIZE = (0.008,)
 WRIST_CAMERA_OPTICAL_SITE_RGBA = "1 0.6 0 0.8"
 
 FIND_OBJECT_CAMPROJECTION_SENSOR_NAME = "object_camprojection"
+FIND_OBJECT_CAMPROJECTION_SENSOR_NAME = "object_camprojection"
+FIND_OBJECT_FRAMEPOS_SENSOR_NAME = "object_camera_framepos"
 
 HOME_KEYFRAME_NAME = "home"
 
@@ -3369,6 +3371,12 @@ def write_find_object_scene_xml(output_dir: Path, model_name: str) -> Path:
 
   <sensor>
     <camprojection name="{FIND_OBJECT_CAMPROJECTION_SENSOR_NAME}" camera="{WRIST_CAMERA_NAME}" site="object_site"/>
+    <framepos
+      name="{FIND_OBJECT_FRAMEPOS_SENSOR_NAME}"
+      objtype="site"
+      objname="object_site"
+      reftype="camera"
+      refname="{WRIST_CAMERA_NAME}"/>
   </sensor>
 </mujoco>
 """
