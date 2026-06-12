@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.8)
-project(minimal_torque_controller)
+project(robot_controller)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -12,7 +12,8 @@ install(DIRECTORY bringup description
   DESTINATION share/${PROJECT_NAME}/
 )
 
-install(PROGRAMS scripts/torque_commander.py
+install(PROGRAMS
+  scripts/joint_commander.py
   DESTINATION lib/${PROJECT_NAME}/
 )
 

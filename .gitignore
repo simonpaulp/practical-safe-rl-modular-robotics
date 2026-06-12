@@ -6,9 +6,11 @@ sim2real-robco/converted_xacro_files
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
+ros2_ws/bag_files
 
-# RobCo package
+# external packages
 ros2_ws/src/robco_ros2
+ros2_ws/src/crisp_controllers
 
 # Gitdigest
 digest.txt
