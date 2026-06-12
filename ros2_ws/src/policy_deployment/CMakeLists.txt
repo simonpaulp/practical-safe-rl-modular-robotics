@@ -11,6 +11,17 @@ find_package(ament_cmake REQUIRED)
 # further dependencies manually.
 # find_package(<dependency> REQUIRED)
 
+# Install the Python script as an executable binary endpoint
+install(PROGRAMS
+  policy_wrapper.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+# Install the policy models folder so the binary can resolve relative paths
+install(DIRECTORY policy_models
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
