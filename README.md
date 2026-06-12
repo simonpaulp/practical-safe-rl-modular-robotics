@@ -34,17 +34,16 @@ Start by running the setup script to initialize the repo:
 
 This sets up the Python venv via `uv` and builds the ROS2 workspace.
 
+Source the local ROS2 workspace to make all ROS packages available:
+
+```bash
+source ros2_ws/install/setup.bash
+```
+
 If you work inside `sim2real-robco`, activate the virtual environment with:
 
 ```bash
 source sim2real-robco/.venv/bin/activate
-```
-
-If you work inside the `ros2_ws`, source the local ROS2 workspace to make
-all packages available:
-
-```bash
-source ros2_ws/install/setup.bash
 ```
 
 For contributing, make sure to install pre-commit hooks:
@@ -113,7 +112,9 @@ ros2 launch robot_controller controllers.launch.py
 ```
 
 The robot will only react to ROS commands while its ROS interface is active.
-To activate it, run:
+Its ROS interface will automatically close after not receiving a message after
+50ms. That is why it has to be activated after the controllers are launched.
+To activate the interface, run:
 
 ```bash
 bash ros2_ws/activate_robco_ros_control_mode.sh
@@ -133,7 +134,9 @@ ros2 launch signal_publisher publish_signal.launch.py test_type:=<TEST_TYPE>
 
 ## Help
 
-For issues or questions, reach out to the authors directly.
+For issues regarding controlling the robot, refer to the
+[RobCo ROS2 documentation](https://docs.robco.de/robco_ros2.html).
+For further issues or questions, reach out to the authors directly.
 
 ## Authors
 

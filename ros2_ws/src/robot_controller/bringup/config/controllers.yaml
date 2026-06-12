@@ -98,7 +98,7 @@ crisp_controller:
       k_rot_z: 0.0
 
     nullspace:
-      stiffness: 5.0
+      stiffness: 4.0
       regularization: 1.0e-6
 
       # use automatic calculation of damping
@@ -112,12 +112,12 @@ crisp_controller:
 
       # effective stiffness per joint
       weights:
-          joint0_joint.value: 12.0
-          joint1_joint.value: 12.0
-          joint2_joint.value: 4.0
-          joint3_joint.value: 4.0
-          joint4_joint.value: 4.0
-          joint5_joint.value: 2.0
+          joint0_joint.value: 300.0
+          joint1_joint.value: 300.0
+          joint2_joint.value: 100.0
+          joint3_joint.value: 75.0
+          joint4_joint.value: 50.0
+          joint5_joint.value: 30.0
 
     # noise added to torques
     noise:
@@ -136,9 +136,6 @@ crisp_controller:
       fp2: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
       fp3: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
-    log:
-      enabled: false
-
     # Exponential Moving Average (EMA) smoothing
     # filled with default values
     filter:
@@ -151,7 +148,7 @@ crisp_controller:
       dq: 0.3
 
       # nullspace reference tracking
-      q_ref: 0.012
+      q_ref: 0.1
 
     limit_error: true
     limit_torques: true
@@ -174,3 +171,6 @@ crisp_controller:
 
     # allows investigating contoller's internal state via plotjuggler
     enable_introspection: false
+
+    log:
+      enabled: false
