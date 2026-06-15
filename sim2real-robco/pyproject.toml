@@ -3,7 +3,7 @@ name = "sim2real-robco"
 version = "0.2.0"
 description = "Python project for Mujoco/MJX/Playground sim2real of RobCo modular robot"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = "==3.12.*"
 dependencies = [
     "mujoco",
     "mujoco-mjx[warp]",
