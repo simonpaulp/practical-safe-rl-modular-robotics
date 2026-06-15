@@ -46,6 +46,16 @@ If you work inside `sim2real-robco`, activate the virtual environment with:
 source sim2real-robco/.venv/bin/activate
 ```
 
+RL training happens in a fork of the Mujocu Playground repository. If you want
+to train a policy, clone the fork with:
+
+```bash
+cd ..
+git clone git@gitlab.lrz.de:cps-sl/student/mujoco_playground.git
+```
+
+For further documentation, check out the fork itself.
+
 For contributing, make sure to install pre-commit hooks:
 
 ```bash
