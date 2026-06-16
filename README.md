@@ -22,6 +22,8 @@ configurable signal profiles to robot command topics for testing and debugging.
 - [ninja-build](https://ninja-build.org/)
 - [PlotJuggler](https://github.com/facontidavide/PlotJuggler) (optional, for
 testing/debugging)
+- [Weights & Biases](https://wandb.ai/home) (optional, for tracking
+policy training)
 - [pre-commit](https://pre-commit.com/) (for contributing)
 
 ### Installing
@@ -52,6 +54,20 @@ to train a policy, clone the fork with:
 ```bash
 cd ..
 git clone git@gitlab.lrz.de:cps-sl/student/mujoco_playground.git
+```
+
+To train the reach policy there, run:
+
+```bash
+uv run train-jax-ppo --env_name RobcoReach --impl warp
+```
+
+Note that this requires a GPU.
+
+To track training with Weights & Biases, use:
+
+```bash
+uv run train-jax-ppo --env_name RobcoReach --impl warp --use_wandb --wandb_project robco_reach
 ```
 
 For further documentation, check out the fork itself.
@@ -113,7 +129,7 @@ ln -s <REPO_DIR>/converted_xacro_files/<YOUR_XACRO_FILE_NAME> \
   sim2real-robco/third_party/mujoco_playground/mujoco_playground/_src/manipulation/robco_reach/xmls/
 ```
 
-### Deployment on the RobCo robot
+### Controlling the RobCo robot
 
 To control the RobCo robot, launch the control stack with:
 
@@ -141,6 +157,11 @@ Alternatively, run a signal profile test to validate controller behaviour:
 ```bash
 ros2 launch signal_publisher publish_signal.launch.py test_type:=<TEST_TYPE>
 ```
+
+### Deploying a policy to the RobCo robot
+
+To deploy a RL policy to the robot, copy a checkpoint folder of the policy
+into `ros2_ws/src/policy_deployment/policy_models`.
 
 ## Help
 
