@@ -13,13 +13,13 @@ find_package(ament_cmake REQUIRED)
 
 # Install the Python script as an executable binary endpoint
 install(PROGRAMS
-  policy_wrapper.py
+  policy_wrapper_old.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
 # Install the policy models folder so the binary can resolve relative paths
 install(DIRECTORY policy_models
-  DESTINATION lib/${PROJECT_NAME}
+  DESTINATION share/${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import os
+from ament_index_python.packages import get_package_share_directory
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
@@ -12,8 +14,7 @@ import orbax.checkpoint as ocp
 JOINT_STATE_TOPIC = "/joint_states"
 TCP_POSE_TOPIC = "/current_pose"
 ACTION_TOPIC = "/target_joint"
-PATH_TO_CHECKPOINT = "policy_models/000062259200"
-PATH_TO_CONFIG = "policy_models/000062259200/ppo_network_config.json"
+CHECKPOINT_DIR_NAME = "000062259200"
 FREQ_IN_HZ = 100.0
 
 JOINT_LIMIT_IN_RAD = 4.7124
@@ -164,12 +165,18 @@ class PolicyWrapper(Node):
 
 def main(args=None):
     rclpy.init()
+    package_share_dir = get_package_share_directory("policy_deployment")
+    path_to_checkpoint = os.path.join(
+        package_share_dir, "policy_models", CHECKPOINT_DIR_NAME
+    )
+    path_to_config = os.path.join(path_to_checkpoint, "ppo_network_config.json")
+
     node = PolicyWrapper(
         JOINT_STATE_TOPIC,
         TCP_POSE_TOPIC,
         ACTION_TOPIC,
-        PATH_TO_CHECKPOINT,
-        PATH_TO_CONFIG,
+        path_to_checkpoint,
+        path_to_config,
         FREQ_IN_HZ,
     )
     try:
