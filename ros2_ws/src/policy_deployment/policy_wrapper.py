@@ -16,6 +16,20 @@ PATH_TO_CHECKPOINT = "policy_models/000062259200"
 PATH_TO_CONFIG = "policy_models/000062259200/ppo_network_config.json"
 FREQ_IN_HZ = 100.0
 
+JOINT_LIMIT_IN_RAD = 4.7124
+ACTION_SCALE = 0.02
+JOINT_NAMES = [
+    "joint0_joint",
+    "joint1_joint",
+    "joint2_joint",
+    "joint3_joint",
+    "joint4_joint",
+    "joint5_joint",
+]
+
+# TODO add RL training bounds
+TARGET_POS_IN_M = jnp.array([0.5, 0.0, 0.4], dtype=jnp.float32)
+
 
 class PolicyWrapper(Node):
     def __init__(
@@ -28,38 +42,33 @@ class PolicyWrapper(Node):
         freq_in_hz: float,
     ):
         super().__init__("policy_wrapper")
-
         self.create_subscription(
             JointState, joint_state_topic, self._joint_state_callback, 10
         )
         self.create_subscription(
             PoseStamped, tcp_pose_topic, self._tcp_pose_callback, 10
         )
-        self.create_subscription(
-            JointState, joint_state_topic, self._joint_state_callback, 10
-        )
-
         self.action_publisher = self.create_publisher(JointState, action_topic, 10)
 
-        self._policy = self._load_policy(path_to_checkpoint, path_to_config)
-
-        # wrap policy for just-in-time compilation which improves latency
-        self._jit_policy = jax.jit(self.forward_pass)
+        self._jit_inference_fn = self._load_policy(path_to_checkpoint, path_to_config)
 
         self.current_positions = None
         self.current_velocities = None
         self.tcp_pos = None
 
-        dt = 1 / freq_in_hz
+        self.control: jnp.ndarray | None = None
+
+        dt = 1.0 / freq_in_hz
         self.timer = self.create_timer(dt, self.inference)
 
-    def _joint_state_callback(self, msg: JointState):
-        self.current_positions = jnp.array(msg.position)
-        self.current_velocities = jnp.array(msg.velocity)
+    def _joint_state_callback(self, msg: JointState) -> None:
+        self.current_positions = jnp.array(msg.position, dtype=jnp.float32)
+        self.current_velocities = jnp.array(msg.velocity, dtype=jnp.float32)
 
-    def _tcp_pose_callback(self, msg: PoseStamped):
+    def _tcp_pose_callback(self, msg: PoseStamped) -> None:
         self.tcp_pos = jnp.array(
-            [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z]
+            [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
+            dtype=jnp.float32,
         )
 
     def _load_policy(self, checkpoint_path: str, config_path: str):
@@ -91,19 +100,66 @@ class PolicyWrapper(Node):
                 params = restored_state
         except Exception:
             self.get_logger().error("Unable to load policy checkpoint.")
+            raise
 
-        inference_fn = ppo_networks.make_inference_fn(network_factory)(params)
-        jit_inference_fn = jax.jit(inference_fn)
+        inference_fn = ppo_networks.make_inference_fn(network_factory)(
+            params, deterministic=True
+        )
+        return jax.jit(inference_fn)
 
-        return params, jit_inference_fn
+    def forward_pass(self, obs: jnp.ndarray) -> jnp.ndarray:
+        """Run one policy forward pass and return a 6D delta action in [-1, 1].
 
-    def forward_pass(self, params, obs):
-        # TODO find out how to do forward pass
-        pass
+        Observation layout — 27 dims, must match _get_obs() in reach.py:
+            [0 : 6]   arm_qpos      joint positions        (rad)
+            [6 :12]   arm_qvel      joint velocities       (rad/s)
+            [12:18]   arm_ctrl      actuator pos targets   (rad)
+            [18:21]   tcp_pos       TCP Cartesian position (m)
+            [21:24]   target_pos    reach target           (m)
+            [24:27]   tcp_to_target target_pos − tcp_pos   (m)
+        """
+        action, _ = self._jit_inference_fn(obs, jax.random.PRNGKey(0))
+        return action
 
-    def inference(self):
-        # TODO find out how to do inference
-        pass
+    def inference(self) -> None:
+        if (
+            self.current_positions is None
+            or self.current_velocities is None
+            or self.tcp_pos is None
+        ):
+            return
+
+        if self.control is None:
+            self.control = self.current_positions
+
+        tcp_to_target = TARGET_POS_IN_M - self.tcp_pos
+
+        obs = jnp.concatenate(
+            [
+                self.current_positions,  # 6  arm_qpos
+                self.current_velocities,  # 6  arm_qvel
+                self.control,  # 6  arm_ctrl  (position targets, NOT IDs)
+                self.tcp_pos,  # 3  tcp_pos
+                TARGET_POS_IN_M,  # 3  target_pos
+                tcp_to_target,  # 3  tcp_to_target
+            ]
+        )  # shape: (27,)
+
+        delta = self.forward_pass(obs)  # shape: (6,), values in [-1, 1]
+
+        # Integrate delta into position targets — mirrors step() in reach.py:
+        #   arm_ctrl = clip(arm_ctrl_prev + executed_action * action_scale)
+        # NOTE: add explicit joint-limit clipping here once limits are confirmed
+        unclipped_control = self.control + delta * ACTION_SCALE
+        self.control = jnp.clip(
+            unclipped_control, -JOINT_LIMIT_IN_RAD, JOINT_LIMIT_IN_RAD
+        )
+
+        msg = JointState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.name = JOINT_NAMES
+        msg.position = self.control.tolist()
+        self.action_publisher.publish(msg)
 
 
 def main(args=None):
