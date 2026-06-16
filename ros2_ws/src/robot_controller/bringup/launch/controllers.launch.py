@@ -116,7 +116,6 @@ def generate_launch_description():
         pose_broadcaster_spawner,
         twist_broadcaster_spawner,
         crisp_controller_spawner,
-        baseline_controller_spawner,
         delay_joint_state_broadcaster_after_robot_controller_spawner,
     ]
 

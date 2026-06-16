@@ -29,7 +29,7 @@ JOINT_NAMES = [
 ]
 
 # TODO add RL training bounds
-TARGET_POS_IN_M = jnp.array([0.5, 0.0, 0.4], dtype=jnp.float32)
+TARGET_POS_IN_M = jnp.array([0.35, -0.28, 0.7], dtype=jnp.float32)
 
 
 class PolicyWrapper(Node):
@@ -102,6 +102,7 @@ class PolicyWrapper(Node):
         except Exception:
             self.get_logger().error("Unable to load policy checkpoint.")
             raise
+        self.get_logger().info("Successfully loaded policy.")
 
         inference_fn = ppo_networks.make_inference_fn(network_factory)(
             params, deterministic=True
