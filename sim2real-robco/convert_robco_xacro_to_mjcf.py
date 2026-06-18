@@ -23,6 +23,12 @@ from mujoco import mjx
 TOP_LEVEL_URDF_TAGS_TO_KEEP = {"link", "joint", "material", "mujoco"}
 DEFAULT_CONTACT_EXCLUDES = [("joint0", "joint0_distal")]
 
+# Gravity is disabled by default for generated scenes because this converter is
+# primarily used for position-controlled arm manipulation tasks where gravity
+# compensation is handled by the onboard robot controller
+MUJOCO_DISABLED_GRAVITY = (0.0, 0.0, 0.0)
+MUJOCO_DEFAULT_GRAVITY = (0.0, 0.0, -9.81)
+
 # This is the action joint order for the arm part of the generated model.
 # The six robot joints must stay explicit and ordered even if we later add
 # auxiliary joints such as gripper fingers.
@@ -3321,15 +3327,18 @@ def write_scene_text(scene_xml_path: Path, scene_xml: str) -> Path:
 
 
 # Write the default neutral scene used for visualization and robot diagnostics.
-def write_visualization_scene_xml(output_dir: Path, model_name: str) -> Path:
+def write_visualization_scene_xml(output_dir: Path, model_name: str, enable_gravity: bool) -> Path:
     visualization_scene_xml_path = output_dir / "robco_visualization_scene.xml"
     robot_xml_filename = f"{model_name}.xml"
+    gravity = MUJOCO_DEFAULT_GRAVITY if enable_gravity else MUJOCO_DISABLED_GRAVITY
 
     visualization_scene_xml = f"""<?xml version="1.0"?>
 <mujoco model="{model_name}_visualization_scene">
   <include file="{robot_xml_filename}"/>
 
   <statistic center="0 0 0.4" extent="1.5"/>
+
+  <option gravity="{format_xml_vector(gravity)}"/>
 
   <visual>
     <global azimuth="120" elevation="-20"/>
@@ -3346,9 +3355,10 @@ def write_visualization_scene_xml(output_dir: Path, model_name: str) -> Path:
 
 
 # Write a reach-task scene next to the neutral visualization scene.
-def write_reach_scene_xml(output_dir: Path, model_name: str) -> Path:
+def write_reach_scene_xml(output_dir: Path, model_name: str, enable_gravity: bool) -> Path:
     reach_scene_xml_path = output_dir / "robco_reach_scene.xml"
     robot_xml_filename = f"{model_name}.xml"
+    gravity = MUJOCO_DEFAULT_GRAVITY if enable_gravity else MUJOCO_DISABLED_GRAVITY
 
     reach_scene_xml = f"""<?xml version="1.0"?>
 <mujoco model="{model_name}_reach_scene">
@@ -3356,7 +3366,7 @@ def write_reach_scene_xml(output_dir: Path, model_name: str) -> Path:
 
   <statistic center="0 0 0.4" extent="1.5"/>
 
-  <option iterations="5" ls_iterations="8" integrator="implicitfast">
+  <option gravity="{format_xml_vector(gravity)}" iterations="5" ls_iterations="8" integrator="implicitfast">
     <flag eulerdamp="disable"/>
   </option>
 
@@ -3381,9 +3391,10 @@ def write_reach_scene_xml(output_dir: Path, model_name: str) -> Path:
 # Write a camera-guided find-object scene. It intentionally mirrors the reach
 # scene structure while replacing the target-only marker with a visible object
 # and a camprojection sensor that projects the object site into the wrist camera.
-def write_find_object_scene_xml(output_dir: Path, model_name: str) -> Path:
+def write_find_object_scene_xml(output_dir: Path, model_name: str, enable_gravity: bool) -> Path:
     find_object_scene_xml_path = output_dir / "robco_find_object_scene.xml"
     robot_xml_filename = f"{model_name}.xml"
+    gravity = MUJOCO_DEFAULT_GRAVITY if enable_gravity else MUJOCO_DISABLED_GRAVITY
 
     find_object_scene_xml = f"""<?xml version="1.0"?>
 <mujoco model="{model_name}_find_object_scene">
@@ -3391,7 +3402,7 @@ def write_find_object_scene_xml(output_dir: Path, model_name: str) -> Path:
 
   <statistic center="0 0 0.4" extent="1.5"/>
 
-  <option iterations="5" ls_iterations="8" integrator="implicitfast">
+  <option gravity="{format_xml_vector(gravity)}" iterations="5" ls_iterations="8" integrator="implicitfast">
     <flag eulerdamp="disable"/>
   </option>
 
@@ -3447,6 +3458,11 @@ def parse_args() -> argparse.Namespace:
         "--fuse-static-bodies",
         action="store_true",
         help="Allow MuJoCo to fuse static bodies during URDF import.",
+    )
+    parser.add_argument(
+        "--enable-gravity",
+        action="store_true",
+        help="Enable MuJoCo default Earth gravity in generated scenes. Gravity is disabled by default.",
     )
     parser.add_argument(
         "--skip-default-contact-excludes",
@@ -3621,10 +3637,12 @@ def main() -> int:
 
     cleaned_urdf_path = output_dir / f"{output_name}.cleaned.urdf"
     robot_mjcf_path = output_dir / f"{output_name}.xml"
+    gravity = MUJOCO_DEFAULT_GRAVITY if args.enable_gravity else MUJOCO_DISABLED_GRAVITY
 
     print(f"Output dir: {output_dir}")
     print(f"cleaned_urdf_path: {cleaned_urdf_path}")
     print(f"robot_mjcf_path: {robot_mjcf_path}")
+    print(f"gravity: {'enabled' if args.enable_gravity else 'disabled'} ({format_xml_vector(gravity)})")
 
     write_cleaned_urdf(
         xacro_file_path=xacro_file_path,
@@ -3747,6 +3765,7 @@ def main() -> int:
     visualization_scene_xml_path = write_visualization_scene_xml(
         output_dir=output_dir,
         model_name=output_name,
+        enable_gravity=args.enable_gravity,
     )
 
     print("Finished writing visualization scene xml.")
@@ -3760,6 +3779,7 @@ def main() -> int:
     reach_scene_xml_path = write_reach_scene_xml(
         output_dir=output_dir,
         model_name=output_name,
+        enable_gravity=args.enable_gravity,
     )
 
     print("Finished writing reach scene xml.")
@@ -3773,6 +3793,7 @@ def main() -> int:
     find_object_scene_xml_path = write_find_object_scene_xml(
         output_dir=output_dir,
         model_name=output_name,
+        enable_gravity=args.enable_gravity,
     )
 
     print("Finished writing find_object scene xml.")
