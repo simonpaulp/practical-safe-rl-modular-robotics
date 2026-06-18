@@ -322,7 +322,7 @@ MANUAL_TOOL_COLLISION_OVERRIDES = [
 # MuJoCo position actuators do not directly enforce a maximum joint velocity. The max_velocity values are therefore stored as custom metadata for the MJX
 # environment/control wrapper to consume later, e.g. by rate-limiting target position changes: abs(q_target_t - q_target_{t-1}) <= max_velocity * dt.
 ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE = "peak_torque"
-# Update this based on what CRIP uses!
+# Update this based on what CRISP uses!
 ROBCO_POSITION_SERVO_KP = 100.0
 ROBCO_POSITION_SERVO_DAMPRATIO = 1.0
 
