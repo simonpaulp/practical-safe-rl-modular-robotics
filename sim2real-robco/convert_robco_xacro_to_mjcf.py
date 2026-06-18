@@ -322,8 +322,19 @@ MANUAL_TOOL_COLLISION_OVERRIDES = [
 # MuJoCo position actuators do not directly enforce a maximum joint velocity. The max_velocity values are therefore stored as custom metadata for the MJX
 # environment/control wrapper to consume later, e.g. by rate-limiting target position changes: abs(q_target_t - q_target_{t-1}) <= max_velocity * dt.
 ROBCO_ACTUATOR_TORQUE_LIMIT_SOURCE = "peak_torque"
-# Update this based on what CRISP uses!
-ROBCO_POSITION_SERVO_KP = 100.0
+
+# Position-servo stiffness for the six canonical arm joints, in
+# CANONICAL_ARM_JOINT_NAMES order:
+#   joint0_joint, joint1_joint, joint2_joint, joint3_joint, joint4_joint, joint5_joint
+ROBCO_POSITION_SERVO_KP_BY_ARM_JOINT_NAME: dict[str, float] = {
+    "joint0_joint": 300.0,
+    "joint1_joint": 300.0,
+    "joint2_joint": 100.0,
+    "joint3_joint": 75.0,
+    "joint4_joint": 50.0,
+    "joint5_joint": 30.0,
+}
+
 ROBCO_POSITION_SERVO_DAMPRATIO = 1.0
 
 ROBCO_ACTUATOR_CUSTOM_NUMERIC_FIELD_NAMES: tuple[str, ...] = (
@@ -458,11 +469,14 @@ def get_robco_selected_torque_limit(metadata: RobcoActuatorMetadata) -> float:
     )
 
 
-def build_robco_drive_joint_control_config(metadata: RobcoActuatorMetadata) -> JointControlConfig:
+def build_robco_drive_joint_control_config(
+    metadata: RobcoActuatorMetadata,
+    actuator_kp: float,
+) -> JointControlConfig:
     torque_limit = get_robco_selected_torque_limit(metadata)
 
     return JointControlConfig(
-        actuator_kp=ROBCO_POSITION_SERVO_KP,
+        actuator_kp=actuator_kp,
         actuator_dampratio=ROBCO_POSITION_SERVO_DAMPRATIO,
         actuator_ctrlrange=get_robco_safe_joint_range(metadata),
         actuator_forcerange=(-torque_limit, torque_limit),
@@ -476,9 +490,35 @@ def build_robco_drive_joint_control_config(metadata: RobcoActuatorMetadata) -> J
     )
 
 
-ROBCO_JOINT_CONTROL_CONFIG_BY_NAME: dict[str, JointControlConfig] = {
-    joint_name: build_robco_drive_joint_control_config(metadata) for joint_name, metadata in ROBCO_ACTUATOR_METADATA_BY_ARM_JOINT_NAME.items()
-}
+def build_robco_joint_control_configs() -> dict[str, JointControlConfig]:
+    expected_joint_names = set(CANONICAL_ARM_JOINT_NAMES)
+    metadata_joint_names = set(ROBCO_ACTUATOR_METADATA_BY_ARM_JOINT_NAME)
+    kp_joint_names = set(ROBCO_POSITION_SERVO_KP_BY_ARM_JOINT_NAME)
+
+    if metadata_joint_names != expected_joint_names:
+        raise RuntimeError(
+            "ROBCO_ACTUATOR_METADATA_BY_ARM_JOINT_NAME does not match CANONICAL_ARM_JOINT_NAMES.\n"
+            f"Expected: {sorted(expected_joint_names)}\n"
+            f"Actual:   {sorted(metadata_joint_names)}"
+        )
+
+    if kp_joint_names != expected_joint_names:
+        raise RuntimeError(
+            "ROBCO_POSITION_SERVO_KP_BY_ARM_JOINT_NAME does not match CANONICAL_ARM_JOINT_NAMES.\n"
+            f"Expected: {sorted(expected_joint_names)}\n"
+            f"Actual:   {sorted(kp_joint_names)}"
+        )
+
+    return {
+        joint_name: build_robco_drive_joint_control_config(
+            metadata=ROBCO_ACTUATOR_METADATA_BY_ARM_JOINT_NAME[joint_name],
+            actuator_kp=ROBCO_POSITION_SERVO_KP_BY_ARM_JOINT_NAME[joint_name],
+        )
+        for joint_name in CANONICAL_ARM_JOINT_NAMES
+    }
+
+
+ROBCO_JOINT_CONTROL_CONFIG_BY_NAME: dict[str, JointControlConfig] = build_robco_joint_control_configs()
 
 # These values intentionally live in code rather than runtime args so that a
 # generated robot is reproducible from the script alone. Replace the defaults or
