@@ -64,8 +64,27 @@ class PolicyWrapper(Node):
         self.timer = self.create_timer(dt, self.inference)
 
     def _joint_state_callback(self, msg: JointState) -> None:
-        self.current_positions = jnp.array(msg.position, dtype=jnp.float32)
-        self.current_velocities = jnp.array(msg.velocity, dtype=jnp.float32)
+        index_by_name = {name: index for index, name in enumerate(msg.name)}
+
+        missing_joint_names = [
+            joint_name for joint_name in JOINT_NAMES if joint_name not in index_by_name
+        ]
+        if missing_joint_names:
+            self.get_logger().error(
+                f"JointState message is missing required joints: {missing_joint_names}"
+            )
+            return
+
+        positions = [
+            msg.position[index_by_name[joint_name]] for joint_name in JOINT_NAMES
+        ]
+
+        velocities = [
+            msg.velocity[index_by_name[joint_name]] for joint_name in JOINT_NAMES
+        ]
+
+        self.current_positions = jnp.array(positions, dtype=jnp.float32)
+        self.current_velocities = jnp.array(velocities, dtype=jnp.float32)
 
     def _tcp_pose_callback(self, msg: PoseStamped) -> None:
         self.tcp_pos = jnp.array(
