@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
+import json
 import os
-from ament_index_python.packages import get_package_share_directory
-import rclpy
-from rclpy.node import Node
-from sensor_msgs.msg import JointState
-from geometry_msgs.msg import PoseStamped
+
 import jax
 import jax.numpy as jnp
-import json
-from brax.training.agents.ppo import networks as ppo_networks
 import orbax.checkpoint as ocp
+import rclpy
+from ament_index_python.packages import get_package_share_directory
+from brax.training.agents.ppo import networks as ppo_networks
+from geometry_msgs.msg import PoseStamped
+from rclpy.node import Node
+from sensor_msgs.msg import JointState
 
 JOINT_STATE_TOPIC = "/joint_states"
 TCP_POSE_TOPIC = "/current_pose"
