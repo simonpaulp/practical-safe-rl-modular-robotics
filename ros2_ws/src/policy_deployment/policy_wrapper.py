@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+
 import json
 import os
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -15,11 +17,14 @@ from sensor_msgs.msg import JointState
 JOINT_STATE_TOPIC = "/joint_states"
 TCP_POSE_TOPIC = "/current_pose"
 ACTION_TOPIC = "/target_joint"
-CHECKPOINT_DIR_NAME = "000062259200"
+CHECKPOINT_DIR_NAME = "RobcoReach-20260621-092633-step-000062259200"
 FREQ_IN_HZ = 100.0
 
 JOINT_LIMIT_IN_RAD = 4.7124
 ACTION_SCALE = 0.02
+OBS_SIZE = 27
+ACTION_SIZE = 6
+
 JOINT_NAMES = [
     "joint0_joint",
     "joint1_joint",
@@ -31,6 +36,49 @@ JOINT_NAMES = [
 
 # TODO add RL training bounds
 TARGET_POS_IN_M = jnp.array([0.35, -0.28, 0.7], dtype=jnp.float32)
+
+
+def _resolve_activation(activation: Any) -> Any:
+    if activation is None or not isinstance(activation, str):
+        return activation
+
+    if activation == "silu":
+        return jax.nn.silu
+    if activation == "swish":
+        return jax.nn.swish
+    if activation == "relu":
+        return jax.nn.relu
+    if activation == "tanh":
+        return jnp.tanh
+    if activation == "elu":
+        return jax.nn.elu
+
+    raise ValueError(f"Unsupported activation in ppo_network_config.json: {activation}")
+
+
+def _resolve_kernel_initializer(
+    initializer_name: Any,
+    initializer_kwargs: dict[str, Any] | None,
+) -> Any:
+    if initializer_name is None or not isinstance(initializer_name, str):
+        return initializer_name
+
+    initializer_kwargs = initializer_kwargs or {}
+
+    if initializer_name == "lecun_uniform":
+        return jax.nn.initializers.lecun_uniform(**initializer_kwargs)
+    if initializer_name == "lecun_normal":
+        return jax.nn.initializers.lecun_normal(**initializer_kwargs)
+    if initializer_name in ("glorot_uniform", "xavier_uniform"):
+        return jax.nn.initializers.glorot_uniform(**initializer_kwargs)
+    if initializer_name in ("glorot_normal", "xavier_normal"):
+        return jax.nn.initializers.glorot_normal(**initializer_kwargs)
+    if initializer_name == "orthogonal":
+        return jax.nn.initializers.orthogonal(**initializer_kwargs)
+
+    raise ValueError(
+        f"Unsupported kernel initializer in ppo_network_config.json: {initializer_name}"
+    )
 
 
 class PolicyWrapper(Node):
@@ -52,6 +100,8 @@ class PolicyWrapper(Node):
         )
         self.action_publisher = self.create_publisher(JointState, action_topic, 10)
 
+        self.policy_obs_key = "state"
+        self.inference_rng_key = jax.random.PRNGKey(0)
         self._jit_inference_fn = self._load_policy(path_to_checkpoint, path_to_config)
 
         self.current_positions = None
@@ -93,41 +143,101 @@ class PolicyWrapper(Node):
         )
 
     def _load_policy(self, checkpoint_path: str, config_path: str):
-        with open(config_path, "r") as f:
+        with open(config_path, "r", encoding="utf-8") as f:
             net_config = json.load(f)
 
-        obs_size = net_config["observation_size"]["state"]["shape"][0]
-        action_size = net_config["action_size"]
-        layer_list = net_config["network_factory_kwargs"]["policy_hidden_layer_sizes"]
-        policy_hidden_layer_sizes = tuple(layer_list)
+        action_size = int(net_config["action_size"])
+        if action_size != ACTION_SIZE:
+            raise ValueError(
+                f"Checkpoint action size is {action_size}, expected {ACTION_SIZE}."
+            )
+
+        observation_size_config = net_config["observation_size"]
+        network_factory_kwargs = dict(net_config["network_factory_kwargs"])
+
+        self.policy_obs_key = network_factory_kwargs.get("policy_obs_key", "state")
+
+        if self.policy_obs_key not in observation_size_config:
+            raise ValueError(
+                f"Policy obs key {self.policy_obs_key!r} not found in "
+                f"observation_size config."
+            )
+
+        obs_shape = observation_size_config[self.policy_obs_key]["shape"]
+        if list(obs_shape) != [OBS_SIZE]:
+            raise ValueError(
+                f"Checkpoint observation shape for {self.policy_obs_key!r} is "
+                f"{obs_shape}, expected [{OBS_SIZE}]."
+            )
+
+        network_factory_kwargs["policy_hidden_layer_sizes"] = tuple(
+            network_factory_kwargs["policy_hidden_layer_sizes"]
+        )
+        network_factory_kwargs["value_hidden_layer_sizes"] = tuple(
+            network_factory_kwargs["value_hidden_layer_sizes"]
+        )
+
+        network_factory_kwargs["activation"] = _resolve_activation(
+            network_factory_kwargs.get("activation")
+        )
+
+        network_factory_kwargs["policy_network_kernel_init_fn"] = (
+            _resolve_kernel_initializer(
+                network_factory_kwargs.get("policy_network_kernel_init_fn"),
+                network_factory_kwargs.get("policy_network_kernel_init_kwargs"),
+            )
+        )
+        network_factory_kwargs["value_network_kernel_init_fn"] = (
+            _resolve_kernel_initializer(
+                network_factory_kwargs.get("value_network_kernel_init_fn"),
+                network_factory_kwargs.get("value_network_kernel_init_kwargs"),
+            )
+        )
+        network_factory_kwargs["mean_kernel_init_fn"] = _resolve_kernel_initializer(
+            network_factory_kwargs.get("mean_kernel_init_fn"),
+            network_factory_kwargs.get("mean_kernel_init_kwargs"),
+        )
+
+        checkpointer = ocp.StandardCheckpointer()
+        restored_state = checkpointer.restore(checkpoint_path)
+
+        if not isinstance(restored_state, list) or len(restored_state) != 3:
+            raise ValueError(
+                "Expected checkpoint to restore as "
+                "[normalizer_params, policy_params, value_params], "
+                f"but got {type(restored_state)}."
+            )
+
+        normalizer_params = restored_state[0]
+        if self.policy_obs_key not in normalizer_params["mean"]:
+            raise ValueError(
+                f"Normalizer params do not contain obs key {self.policy_obs_key!r}."
+            )
 
         network_factory = ppo_networks.make_ppo_networks(
-            observation_size=obs_size,
+            observation_size={self.policy_obs_key: (OBS_SIZE,)},
             action_size=action_size,
-            policy_hidden_layer_sizes=policy_hidden_layer_sizes,
+            **network_factory_kwargs,
         )
-
-        try:
-            checkpointer = ocp.StandardCheckpointer()
-            restored_state = checkpointer.restore(checkpoint_path)
-            if "params" in restored_state:
-                params = restored_state["params"]
-            elif (
-                "normalizer" in restored_state
-                and "params" in restored_state["normalizer"]
-            ):
-                params = restored_state["normalizer"]["params"]
-            else:
-                params = restored_state
-        except Exception:
-            self.get_logger().error("Unable to load policy checkpoint.")
-            raise
-        self.get_logger().info("Successfully loaded policy.")
 
         inference_fn = ppo_networks.make_inference_fn(network_factory)(
-            params, deterministic=True
+            restored_state,
+            deterministic=True,
         )
-        return jax.jit(inference_fn)
+        jit_inference_fn = jax.jit(inference_fn)
+
+        # JIT once outside control loop
+        dummy_obs = {self.policy_obs_key: jnp.zeros((OBS_SIZE,), dtype=jnp.float32)}
+        dummy_action, _ = jit_inference_fn(dummy_obs, self.inference_rng_key)
+        dummy_action.block_until_ready()
+
+        self.get_logger().info(
+            "Successfully loaded policy with observation normalization. "
+            f"policy_obs_key={self.policy_obs_key!r}, "
+            f"dummy_action={dummy_action}"
+        )
+
+        return jit_inference_fn
 
     def forward_pass(self, obs: jnp.ndarray) -> jnp.ndarray:
         """Run one policy forward pass and return a 6D delta action in [-1, 1].
@@ -140,8 +250,11 @@ class PolicyWrapper(Node):
             [21:24]   target_pos    reach target           (m)
             [24:27]   tcp_to_target target_pos - tcp_pos   (m)
         """
-        action, _ = self._jit_inference_fn(obs, jax.random.PRNGKey(0))
-        return action
+        action, _ = self._jit_inference_fn(
+            {self.policy_obs_key: obs},
+            self.inference_rng_key,
+        )
+        return jnp.clip(action, -1.0, 1.0)
 
     def inference(self) -> None:
         if (
@@ -169,9 +282,8 @@ class PolicyWrapper(Node):
 
         delta = self.forward_pass(obs)  # shape: (6,), values in [-1, 1]
 
-        # Integrate delta into position targets — mirrors step() in reach.py:
+        # Integrate delta into position targets, mirroring step() in reach.py:
         #   arm_ctrl = clip(arm_ctrl_prev + executed_action * action_scale)
-        # NOTE: add explicit joint-limit clipping here once limits are confirmed
         unclipped_control = self.control + delta * ACTION_SCALE
         self.control = jnp.clip(
             unclipped_control, -JOINT_LIMIT_IN_RAD, JOINT_LIMIT_IN_RAD
