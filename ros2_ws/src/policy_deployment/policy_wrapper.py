@@ -9,6 +9,7 @@ import jax.numpy as jnp
 import orbax.checkpoint as ocp
 import rclpy
 from ament_index_python.packages import get_package_share_directory
+from brax.training.acme import running_statistics
 from brax.training.agents.ppo import networks as ppo_networks
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
@@ -115,6 +116,43 @@ def _prepare_network_factory_kwargs(
     return network_factory_kwargs
 
 
+def _restore_running_statistics_state(normalizer_params: Any) -> Any:
+    """Convert Orbax's dict restore back into Brax's normalizer state object."""
+    if not isinstance(normalizer_params, dict):
+        return normalizer_params
+
+    required_keys = ("count", "mean", "summed_variance", "std", "std_eps")
+    missing_keys = [key for key in required_keys if key not in normalizer_params]
+    if missing_keys:
+        raise ValueError(
+            f"Normalizer params are missing required keys: {missing_keys}. "
+            f"Available keys: {normalizer_params.keys()}"
+        )
+
+    return running_statistics.RunningStatisticsState(
+        count=normalizer_params["count"],
+        mean=normalizer_params["mean"],
+        summed_variance=normalizer_params["summed_variance"],
+        std=normalizer_params["std"],
+        std_eps=normalizer_params["std_eps"],
+    )
+
+
+def _restore_checkpoint_params(checkpoint_path: str) -> list[Any]:
+    checkpointer = ocp.StandardCheckpointer()
+    restored_state = checkpointer.restore(checkpoint_path)
+
+    if not isinstance(restored_state, list) or len(restored_state) != 3:
+        raise ValueError(
+            "Expected checkpoint to restore as "
+            "[normalizer_params, policy_params, value_params], "
+            f"but got {type(restored_state)}."
+        )
+
+    normalizer_params = _restore_running_statistics_state(restored_state[0])
+    return [normalizer_params, restored_state[1], restored_state[2]]
+
+
 class PolicyWrapper(Node):
     def __init__(
         self,
@@ -206,18 +244,10 @@ class PolicyWrapper(Node):
                 f"{obs_shape}, expected [{OBS_SIZE}]."
             )
 
-        checkpointer = ocp.StandardCheckpointer()
-        restored_state = checkpointer.restore(checkpoint_path)
-
-        if not isinstance(restored_state, list) or len(restored_state) != 3:
-            raise ValueError(
-                "Expected checkpoint to restore as "
-                "[normalizer_params, policy_params, value_params], "
-                f"but got {type(restored_state)}."
-            )
+        restored_state = _restore_checkpoint_params(checkpoint_path)
 
         normalizer_params = restored_state[0]
-        if self.policy_obs_key not in normalizer_params["mean"]:
+        if self.policy_obs_key not in normalizer_params.mean:
             raise ValueError(
                 f"Normalizer params do not contain obs key {self.policy_obs_key!r}."
             )
