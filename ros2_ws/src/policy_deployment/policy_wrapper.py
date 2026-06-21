@@ -138,7 +138,7 @@ class PolicyWrapper(Node):
             [12:18]   arm_ctrl      actuator pos targets   (rad)
             [18:21]   tcp_pos       TCP Cartesian position (m)
             [21:24]   target_pos    reach target           (m)
-            [24:27]   tcp_to_target target_pos − tcp_pos   (m)
+            [24:27]   tcp_to_target target_pos - tcp_pos   (m)
         """
         action, _ = self._jit_inference_fn(obs, jax.random.PRNGKey(0))
         return action
