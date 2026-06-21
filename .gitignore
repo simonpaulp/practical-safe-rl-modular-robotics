@@ -2,10 +2,6 @@ mujoco-install
 sim2real-robco/.venv
 sim2real-robco/converted_xacro_files
 
-# trained policies
-ros2_ws/src/policy_deployment/policy_models/*
-!ros2_ws/src/policy_deployment/policy_models/.gitkeep
-
 
 # ROS2
 ros2_ws/build/
