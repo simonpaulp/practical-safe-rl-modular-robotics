@@ -56,29 +56,63 @@ def _resolve_activation(activation: Any) -> Any:
     raise ValueError(f"Unsupported activation in ppo_network_config.json: {activation}")
 
 
-def _resolve_kernel_initializer(
-    initializer_name: Any,
-    initializer_kwargs: dict[str, Any] | None,
-) -> Any:
+def _resolve_kernel_initializer_factory(initializer_name: Any) -> Any:
+    """Resolve serialized initializer names to initializer factories.
+
+    Important: Brax make_ppo_networks expects the factory, not the initialized
+    init function. For example, it expects jax.nn.initializers.lecun_uniform,
+    not jax.nn.initializers.lecun_uniform().
+    """
     if initializer_name is None or not isinstance(initializer_name, str):
         return initializer_name
 
-    initializer_kwargs = initializer_kwargs or {}
-
     if initializer_name == "lecun_uniform":
-        return jax.nn.initializers.lecun_uniform(**initializer_kwargs)
+        return jax.nn.initializers.lecun_uniform
     if initializer_name == "lecun_normal":
-        return jax.nn.initializers.lecun_normal(**initializer_kwargs)
+        return jax.nn.initializers.lecun_normal
     if initializer_name in ("glorot_uniform", "xavier_uniform"):
-        return jax.nn.initializers.glorot_uniform(**initializer_kwargs)
+        return jax.nn.initializers.glorot_uniform
     if initializer_name in ("glorot_normal", "xavier_normal"):
-        return jax.nn.initializers.glorot_normal(**initializer_kwargs)
+        return jax.nn.initializers.glorot_normal
     if initializer_name == "orthogonal":
-        return jax.nn.initializers.orthogonal(**initializer_kwargs)
+        return jax.nn.initializers.orthogonal
 
     raise ValueError(
         f"Unsupported kernel initializer in ppo_network_config.json: {initializer_name}"
     )
+
+
+def _prepare_network_factory_kwargs(
+    network_factory_kwargs: dict[str, Any],
+) -> dict[str, Any]:
+    network_factory_kwargs = dict(network_factory_kwargs)
+
+    network_factory_kwargs["policy_hidden_layer_sizes"] = tuple(
+        network_factory_kwargs["policy_hidden_layer_sizes"]
+    )
+    network_factory_kwargs["value_hidden_layer_sizes"] = tuple(
+        network_factory_kwargs["value_hidden_layer_sizes"]
+    )
+
+    network_factory_kwargs["activation"] = _resolve_activation(
+        network_factory_kwargs.get("activation")
+    )
+
+    network_factory_kwargs["policy_network_kernel_init_fn"] = (
+        _resolve_kernel_initializer_factory(
+            network_factory_kwargs.get("policy_network_kernel_init_fn")
+        )
+    )
+    network_factory_kwargs["value_network_kernel_init_fn"] = (
+        _resolve_kernel_initializer_factory(
+            network_factory_kwargs.get("value_network_kernel_init_fn")
+        )
+    )
+    network_factory_kwargs["mean_kernel_init_fn"] = _resolve_kernel_initializer_factory(
+        network_factory_kwargs.get("mean_kernel_init_fn")
+    )
+
+    return network_factory_kwargs
 
 
 class PolicyWrapper(Node):
@@ -153,7 +187,9 @@ class PolicyWrapper(Node):
             )
 
         observation_size_config = net_config["observation_size"]
-        network_factory_kwargs = dict(net_config["network_factory_kwargs"])
+        network_factory_kwargs = _prepare_network_factory_kwargs(
+            net_config["network_factory_kwargs"]
+        )
 
         self.policy_obs_key = network_factory_kwargs.get("policy_obs_key", "state")
 
@@ -169,34 +205,6 @@ class PolicyWrapper(Node):
                 f"Checkpoint observation shape for {self.policy_obs_key!r} is "
                 f"{obs_shape}, expected [{OBS_SIZE}]."
             )
-
-        network_factory_kwargs["policy_hidden_layer_sizes"] = tuple(
-            network_factory_kwargs["policy_hidden_layer_sizes"]
-        )
-        network_factory_kwargs["value_hidden_layer_sizes"] = tuple(
-            network_factory_kwargs["value_hidden_layer_sizes"]
-        )
-
-        network_factory_kwargs["activation"] = _resolve_activation(
-            network_factory_kwargs.get("activation")
-        )
-
-        network_factory_kwargs["policy_network_kernel_init_fn"] = (
-            _resolve_kernel_initializer(
-                network_factory_kwargs.get("policy_network_kernel_init_fn"),
-                network_factory_kwargs.get("policy_network_kernel_init_kwargs"),
-            )
-        )
-        network_factory_kwargs["value_network_kernel_init_fn"] = (
-            _resolve_kernel_initializer(
-                network_factory_kwargs.get("value_network_kernel_init_fn"),
-                network_factory_kwargs.get("value_network_kernel_init_kwargs"),
-            )
-        )
-        network_factory_kwargs["mean_kernel_init_fn"] = _resolve_kernel_initializer(
-            network_factory_kwargs.get("mean_kernel_init_fn"),
-            network_factory_kwargs.get("mean_kernel_init_kwargs"),
-        )
 
         checkpointer = ocp.StandardCheckpointer()
         restored_state = checkpointer.restore(checkpoint_path)
