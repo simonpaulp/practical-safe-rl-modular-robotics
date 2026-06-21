@@ -59,8 +59,8 @@ def _resolve_activation(activation: Any) -> Any:
 def _resolve_kernel_initializer_factory(initializer_name: Any) -> Any:
     """Resolve serialized initializer names to initializer factories.
 
-    Important: Brax make_ppo_networks expects the factory, not the initialized
-    init function. For example, it expects jax.nn.initializers.lecun_uniform,
+    Brax make_ppo_networks expects the factory, not the initialized init
+    function. For example, it expects jax.nn.initializers.lecun_uniform,
     not jax.nn.initializers.lecun_uniform().
     """
     if initializer_name is None or not isinstance(initializer_name, str):
