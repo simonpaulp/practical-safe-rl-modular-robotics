@@ -1,14 +1,25 @@
-% Gemini theme
-% https://github.com/anishathalye/gemini
+% TUM color theme for Gemini
+% Based on https://github.com/anishathalye/gemini
+%
+% Colors taken from the (unofficial) TUM 2017 presentation palette:
+% TUMBlue #0065BD, DarkBlue #005293, LightBlue #64A0C8,
+% LighterBlue #98C6EA, Gray #999999, Orange #E37222, Green #A2AD00
 
 % ====================
 % Definitions
 % ====================
 
-\definecolor{lightgray}{RGB}{245, 246, 250}
-\definecolor{blue}{RGB}{64, 115, 158}
-\definecolor{darkblue}{RGB}{39, 60, 117}
-\definecolor{lightblue}{RGB}{232, 244, 255}
+\definecolor{tumblue}{HTML}{0065BD}
+\definecolor{tumdarkblue}{HTML}{005293}
+\definecolor{tumlightblue}{HTML}{64A0C8}
+\definecolor{tumlighterblue}{HTML}{98C6EA}
+\definecolor{tumgray}{HTML}{999999}
+\definecolor{tumorange}{HTML}{E37222}
+\definecolor{tumgreen}{HTML}{A2AD00}
+
+% Light tints used as block backgrounds
+\colorlet{lightorange}{tumorange!15!white}
+\colorlet{lightgreen}{tumgreen!15!white}
 
 % ====================
 % Theme
@@ -19,36 +30,29 @@
 \setbeamercolor{palette secondary}{fg=black,bg=white}
 \setbeamercolor{palette tertiary}{bg=black,fg=white}
 \setbeamercolor{palette quaternary}{fg=black,bg=white}
-\setbeamercolor{structure}{fg=darkblue}
+\setbeamercolor{structure}{fg=tumblue}
 
 % Headline
-\setbeamercolor{headline}{fg=lightgray,bg=blue}
-\setbeamercolor{headline rule}{bg=darkblue}
+\setbeamercolor{headline}{fg=white,bg=tumblue}
+\setbeamercolor{headline rule}{bg=tumdarkblue}
+\setbeamercolor{headline title}{fg=white}
+\setbeamercolor{headline author}{fg=white}
+\setbeamercolor{headline institute}{fg=tumlighterblue}
+
+% Heading
+\setbeamercolor{heading}{fg=tumblue}
 
 % Block
-\setbeamercolor{block title}{fg=blue,bg=white}
-\setbeamercolor{block separator}{bg=black}
+\setbeamercolor{block title}{fg=tumblue,bg=white}
+\setbeamercolor{block separator}{bg=tumblue}
 \setbeamercolor{block body}{fg=black,bg=white}
 
 % Alert Block
-\setbeamercolor{block title alerted}{fg=blue,bg=lightblue}
-\setbeamercolor{block separator alerted}{bg=black}
-\setbeamercolor{block body alerted}{fg=black,bg=lightblue}
+\setbeamercolor{block title alerted}{fg=tumorange,bg=white}
+\setbeamercolor{block separator alerted}{bg=tumorange}
+\setbeamercolor{block body alerted}{fg=black,bg=lightorange}
 
 % Example Block
-\setbeamercolor{block title example}{fg=blue,bg=lightgray}
-\setbeamercolor{block separator example}{bg=black}
-\setbeamercolor{block body example}{fg=black,bg=lightgray}
-
-% Heading
-\setbeamercolor{heading}{fg=black}
-
-% Itemize
-\setbeamercolor{item}{fg=darkblue}
-
-% Bibliography
-\setbeamercolor{bibliography item}{fg=black}
-\setbeamercolor{bibliography entry author}{fg=black}
-\setbeamercolor{bibliography entry title}{fg=black}
-\setbeamercolor{bibliography entry location}{fg=black}
-\setbeamercolor{bibliography entry note}{fg=black}
+\setbeamercolor{block title example}{fg=tumgreen,bg=white}
+\setbeamercolor{block separator example}{bg=tumgreen}
+\setbeamercolor{block body example}{fg=black,bg=lightgreen}
