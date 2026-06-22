@@ -12,6 +12,9 @@ into MuJoCo/MJX simulation scenes for RL training.
 - **`ros2_ws/src/signal_publisher/`**: ROS2 package for publishing
 configurable signal profiles to robot command topics for testing and debugging.
 
+The required documentation for the practical course can be found inside
+**`doc/`**. This includes a report and a poster.
+
 ## Getting Started
 
 ### Dependencies
