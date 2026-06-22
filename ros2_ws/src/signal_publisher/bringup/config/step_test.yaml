@@ -1,0 +1,10 @@
+signal_publisher:
+  ros__parameters:
+    topic: /target_joint
+    publisher_type: joint_state
+    profile: step
+    joint_index: 0
+    profile_params:
+      amplitude_in_deg: 30
+      amplitude_duration_in_s: 3.0
+      start_and_end_delay_in_s: 2.0

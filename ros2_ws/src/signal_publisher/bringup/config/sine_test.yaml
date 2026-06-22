@@ -1,0 +1,11 @@
+signal_publisher:
+  ros__parameters:
+    topic: /baseline_controller/joint_trajectory
+    publisher_type: joint_trajectory
+    profile: sine
+    joint_index: 0
+    profile_params:
+      amplitude_in_deg: 45
+      frequency_in_hz: 0.5
+      num_full_periods: 2
+      start_and_end_delay_in_s: 2.0

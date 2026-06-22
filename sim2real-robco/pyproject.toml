@@ -1,6 +1,6 @@
 [project]
 name = "sim2real-robco"
-version = "0.1.0"
+version = "0.2.0"
 description = "Python project for Mujoco/MJX/Playground sim2real of RobCo modular robot"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -13,7 +13,13 @@ dependencies = [
     "jax[cuda12]",
     "playground",
     "rscope>=0.0.8",
+    "trimesh>=4.11.5",
+    "pycollada>=0.9.3",
 ] 
+
+# Use submodule for playgroud fork due to custom robot env
+[tool.uv.sources]
+playground = { path = "./third_party/mujoco_playground", editable = true }
 
 [dependency-groups]
 dev = [

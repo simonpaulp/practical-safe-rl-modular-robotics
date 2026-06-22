@@ -1,0 +1,176 @@
+controller_manager:
+  ros__parameters:
+    # ros2_control control loop rate in Hz
+    update_rate: 1000
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    pose_broadcaster:
+      type: crisp_controllers/PoseBroadcaster
+
+    twist_broadcaster:
+      type: crisp_controllers/TwistBroadcaster
+
+    baseline_controller:
+      type: "joint_trajectory_controller/JointTrajectoryController"
+
+    crisp_controller:
+      type: crisp_controllers/CartesianController
+
+pose_broadcaster:
+  ros__parameters:
+    joints:
+      - joint0_joint
+      - joint1_joint
+      - joint2_joint
+      - joint3_joint
+      - joint4_joint
+      - joint5_joint
+
+    end_effector_frame: tool
+    base_frame: joint0
+    publish_frequency: 50.0
+
+twist_broadcaster:
+  ros__parameters:
+    joints:
+      - joint0_joint
+      - joint1_joint
+      - joint2_joint
+      - joint3_joint
+      - joint4_joint
+      - joint5_joint
+
+    end_effector_frame: tool
+    base_frame: joint0
+    publish_frequency: 50.0
+
+baseline_controller:
+  ros__parameters:
+    joints:
+      - joint0_joint
+      - joint1_joint
+      - joint2_joint
+      - joint3_joint
+      - joint4_joint
+      - joint5_joint
+
+    command_interfaces:
+      - position
+
+    state_interfaces:
+      - position
+      - velocity
+
+    gains:
+      joint0_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint1_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint2_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint3_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint4_joint: { p: 100.0, d: 0.0, i: 10.0 }
+      joint5_joint: { p: 100.0, d: 0.0, i: 10.0 }
+
+crisp_controller:
+  ros__parameters:
+    joints:
+      - joint0_joint
+      - joint1_joint
+      - joint2_joint
+      - joint3_joint
+      - joint4_joint
+      - joint5_joint
+
+    end_effector_frame: tool
+    base_frame: joint0
+
+    # true: use operational space control
+    # false: use cartesian impedance control
+    use_operational_space: false
+
+    # eliminate Cartesian force by setting stiffness to zero
+    task:
+      k_pos_x: 0.0
+      k_pos_y: 0.0
+      k_pos_z: 0.0
+      k_rot_x: 0.0
+      k_rot_y: 0.0
+      k_rot_z: 0.0
+
+    nullspace:
+      stiffness: 4.0
+      regularization: 1.0e-6
+
+      # use automatic calculation of damping
+      damping: 0.0
+
+      # no nullspace projection to control joints directly
+      projector_type: none
+
+      # max torque applied in nullspace in Nm
+      max_tau: 20.0
+
+      # effective stiffness per joint
+      weights:
+          joint0_joint.value: 300.0
+          joint1_joint.value: 300.0
+          joint2_joint.value: 100.0
+          joint3_joint.value: 75.0
+          joint4_joint.value: 50.0
+          joint5_joint.value: 30.0
+
+    # noise added to torques
+    noise:
+      add_random_noise: false
+      amplitude: 1.0
+
+    use_coriolis_compensation: false
+    use_gravity_compensation: false
+    use_local_jacobian: false
+    use_friction: false
+
+    # sigmoid per joint friction model:
+    # fp1: amplitude [Nm], fp2: slope, fp3: velocity offset [rad/s]
+    friction:
+      fp1: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      fp2: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      fp3: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+    # Exponential Moving Average (EMA) smoothing
+    # filled with default values
+    filter:
+      output_torque: 0.8
+
+      # joint position
+      q: 0.5
+
+      # joint velocities
+      dq: 0.3
+
+      # nullspace reference tracking
+      q_ref: 0.1
+
+    limit_error: true
+    limit_torques: true
+
+    # applies torques to move joints away from their limits
+    joint_limit_repulsion:
+      enabled: true
+
+      # distance from joint limit where repulsion starts in rad
+      safe_range: 0.1
+
+      # max repulsion torque in Nm
+      max_torque: 5.0
+
+    # max allowed change in torque per joint per control loop
+    max_delta_tau: 0.5
+
+    # stops commands (for debugging purposes only)
+    stop_commands: false
+
+    # allows investigating contoller's internal state via plotjuggler
+    enable_introspection: false
+
+    log:
+      enabled: false

@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+
+<!-- robco_description - demo_robot.urdf.xacro
+This xacro file, along with the macros and meshes in the robco_description package,
+generates the URDF for an exemplary 6-DOF robot configuration. Use this as a basis
+for your own configurations by adjusting the module type IDs in the macros used
+below. Don't forget to update the name and next parameters accordingly!
+
+For more information, please consult the documentation at https://docs.robco.de.
+-->
+
+<robot name="robco" xmlns:xacro="http://www.ros.org/wiki/xacro">
+	<xacro:include filename="$(find robco_description)/urdf/robco_modules.xacro" />
+	<xacro:include filename="$(find robco_description)/urdf/robco.ros2_control.xacro" />
+
+	<xacro:robco_module_0304 name="joint0" next="joint1" />
+	<xacro:robco_module_0301 name="joint1" next="link0" />
+	<xacro:robco_module_0318 name="link0" next="joint2" />
+	<xacro:robco_module_0300 name="joint2" next="joint3" />
+	<xacro:robco_module_0300 name="joint3" next="link1" />
+	<xacro:robco_module_0008 name="link1" next="joint4" />
+	<xacro:robco_module_0300 name="joint4" next="joint5" />
+	<xacro:robco_module_0300 name="joint5" next="tool" />
+	<xacro:robco_module_1002 name="tool" />
+
+
+	<ros2_control name="RobcoRobot" type="system">
+		<hardware>
+			<plugin>robco_hardware/RobcoHardware</plugin>
+			<param name="joint_states_topic">/robco/SNXX-XXXXXXX/joint_states</param>
+			<param name="joint_commands_topic">/robco/SNXX-XXXXXXX/joint_commands</param>
+		</hardware>
+		<xacro:robco_ros2_control_joint joint_name="joint0" />
+		<xacro:robco_ros2_control_joint joint_name="joint1" />
+		<xacro:robco_ros2_control_joint joint_name="joint2" />
+		<xacro:robco_ros2_control_joint joint_name="joint3" />
+		<xacro:robco_ros2_control_joint joint_name="joint4" />
+		<xacro:robco_ros2_control_joint joint_name="joint5" />
+	</ros2_control>
+</robot>
