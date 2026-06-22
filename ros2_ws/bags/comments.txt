@@ -3,3 +3,7 @@ TARGET_POS_IN_M = np.array([0.35, 0.28, 0.7], dtype=np.float32)
 
 test run 2 was with 
 TARGET_POS_IN_M = np.array([0.35, -0.28, 0.7], dtype=np.float32)
+
+test run 3 was with
+TARGET_POS_IN_M = np.array([0.35, -0.28, 0.7], dtype=np.float32)
+change was the modified controller gains
