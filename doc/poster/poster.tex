@@ -71,18 +71,12 @@
 \begin{frame}[t]
 
   % Full-width pipeline block (spans the whole poster width)
-  \begin{block}{Pipeline}
+  \begin{block}{}
     \begin{figure}
       \centering
         \resizebox{0.85\textwidth}{!}{
           \input{diagrams/pipeline.tex}
         }
-      % TODO: replace with the actual pipeline figure, e.g.:
-      % \includegraphics[width=0.95\textwidth]{graphics/pipeline.pdf}
-      % \fbox{\parbox[c][8cm][c]{0.95\textwidth}{\centering
-      %   Mujoco Playground $\rightarrow$ control stack (ROS2) $\rightarrow$ CRISP Wrapper $\rightarrow$ RobCo robot \\
-      %   \textit{[placeholder -- insert pipeline diagram here]}
-      % }}
     \end{figure}
   \end{block}
 
@@ -93,27 +87,58 @@
     \separatorcolumn
 
     \begin{column}{\colwidth}
-      \begin{block}{Reinforcement Learning}
-        % TODO: content on RL training (Mujoco policy, training setup, ...)
+      \begin{block}{\LARGE Reinforcement Learning}
+        \Large
+        \textbf{Training reach policy:\\}
+        The pipeline is validated by training and deploying a Reach policy.
+        The reward shapes a saturating incentive on the TCP-to-target
+        distance in $\mathbb{R}^{3}$, penalized by action and joint velocity
+        magnitude:
+        \begin{equation}
+          r = w_d\left(1-\tanh(k\,\|x_{tcp}-x_{desired}\|_2)\right) - w_a\|a\|_2^2 - w_v\|\dot{q}\|_2^2
+        \end{equation}
+        The policy outputs normalized deltas $a~\in~[-1,1]^{6}$ that
+        increment the previous joint position setpoint $u_{t-1}$:
+        \begin{equation}
+          q_t = \mathrm{clip}(q_{t-1} + a_t \cdot s,\ q_{min},\ q_{max})
+        \end{equation}
+        \Large
+        \textbf{Reducing sim-to-real gap:\\}
+        Several actions reduce the gap between simulation and hardware
+        deployment:
+        \begin{itemize}
+          \item policy is trained in zero gravity since RobCo internally
+          compensates for that
+          \item control gains from robot control stack are used
+          \item domain randomization + noise injection
+        \end{itemize}
       \end{block}
     \end{column}
 
     \separatorcolumn
 
     \begin{column}{\colwidth}
-      \begin{block}{ROS2 Integration}
-        % TODO: content on ROS2 integration (CRISP, RobCo ROS2 interface, ...)
+      \begin{block}{\LARGE ROS2 Integration}
+        \Large
+        \textbf{Policy Wrapper:\\}
+
+        \Large
+        \textbf{CRISP Control Stack:\\}
+        \Large
+        \textbf{RobCo ROS interface:\\}
+        The RobCo Light
+
       \end{block}
     \end{column}
 
     \separatorcolumn
 
     \begin{column}{\colwidth}
-      \begin{block}{Results}
+      \begin{block}{\LARGE Results}
         % TODO: content on results
       \end{block}
 
-      \begin{block}{References}
+      \begin{block}{\LARGE References}
         \nocite{*}
         \footnotesize{\bibliographystyle{plain}\bibliography{poster}}
       \end{block}
