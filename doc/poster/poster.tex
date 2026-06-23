@@ -98,9 +98,9 @@
           r = w_d\left(1-\tanh(k\,\|x_{tcp}-x_{desired}\|_2)\right) - w_a\|a\|_2^2 - w_v\|\dot{q}\|_2^2
         \end{equation}
         The policy outputs normalized deltas $a~\in~[-1,1]^{6}$ that
-        increment the previous joint position setpoint $u_{t-1}$:
+        increment the previous joint position setpoint $q_{ref}(t-1)$:
         \begin{equation}
-          q_t = \mathrm{clip}(q_{t-1} + a_t \cdot s,\ q_{min},\ q_{max})
+          q_{ref}(t) = \mathrm{clip}(q_{ref}(t-1) + a_t \cdot s,\ u_{min},\ u_{max})
         \end{equation}
         \Large
         \textbf{Reducing sim-to-real gap:\\}
@@ -121,12 +121,35 @@
       \begin{block}{\LARGE ROS2 Integration}
         \Large
         \textbf{Policy Wrapper:\\}
-
+        The policy is just-in-time-compiled using Jax~\cite{jax2018github} to
+        perform real-time inference at 100 Hz.
+        The joint setpoints $q_{ref}$ are published to ROS topics of the control
+        stack.
+        \par
         \Large
         \textbf{CRISP Control Stack:\\}
+        The CRISP~\cite{pro2025crispcompliantros2} joint-space PD controller
+        translates the joint setpoints $q_{ref}$ into a 1 kHz torque control signal
+        $\tau_{control}$ that is fed into to the robot.
+        During that, the controller follows:
+        \begin{equation}
+          \begin{split}
+            \tau_{control} = {} & \mathrm{diag}(K_n w) (q_{ref} - q) \\
+                              +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q_{ref}} - \dot{q}) \\
+          \end{split}
+        \end{equation}
+
         \Large
         \textbf{RobCo ROS interface:\\}
-        The RobCo Light
+        The RobCo Light Leo offers a ROS2 interface that allows controlling it
+        via ROS topics.
+
+        Internally, the final control law results in:
+        \begin{equation}
+          \tau = \tau_{gravity} + \tau_{coriolis} + \tau_{control}
+        \end{equation}
+
+
 
       \end{block}
     \end{column}
