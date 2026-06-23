@@ -90,7 +90,7 @@
       \begin{block}{\LARGE Reinforcement Learning}
         \Large
         \textbf{Training reach policy:\\}
-        The pipeline is validated by training and deploying a Reach policy.
+        A reach policy is trained with PPO.
         The reward shapes a saturating incentive on the TCP-to-target
         distance in $\mathbb{R}^{3}$, penalized by action and joint velocity
         magnitude:
@@ -100,7 +100,7 @@
         The policy outputs normalized deltas $a~\in~[-1,1]^{6}$ that
         increment the previous joint position setpoint $q_{ref}(t-1)$:
         \begin{equation}
-          q_{ref}(t) = \mathrm{clip}(q_{ref}(t-1) + a_t \cdot s,\ u_{min},\ u_{max})
+          q_{ref}(t) = \mathrm{clip}[~q_{ref}(t-1) + \alpha \cdot a(t),\ q_{min},\ q_{max}~]
         \end{equation}
         \Large
         \textbf{Reducing sim-to-real gap:\\}
