@@ -31,18 +31,14 @@
 \draw[arr] ($(robco.west)+(0,-0.25)$) -- ($(crisp.east)+(0,-0.25)$) node[lbl below] {$q$, $x_{tcp}$};
 
 % Optional model-in-the-loop arrows (Mujoco <-> CRISP)
-\coordinate (mOut) at ([yshift=-1.2cm]mujoco.north east);
 \coordinate (mIn)  at ([yshift=-1.5cm]mujoco.north east);
 \coordinate (cIn)  at ([xshift=-0.2cm]crisp.north);
-\coordinate (cOut) at ([xshift=0.2cm]crisp.north);
 
-% Mujoco -> CRISP (Horizontal then Vertical - 1 Turn)
-\draw[arr, draw=tumgray] (mOut) -| (cIn);
-
-% CRISP -> Mujoco (Vertical then Horizontal - 1 Turn)
-\draw[arr, draw=tumgray] (cOut) |- (mIn);
+% Mujoco <-> CRISP (Horizontal then Vertical - 1 Turn)
+% \draw[arr, draw=tumgray] (mIn) -| (cIn);
+\draw[arr, {Latex[length=2mm]}-{Latex[length=2mm]}, draw=tumgray] (mIn) -| (cIn);
 
 % Annotation tightly below the lower horizontal section
-\node[font=\scriptsize, color=tumgray, anchor=north, yshift=2pt] at ($(mIn)!0.5!(cOut |- mIn)$) {optional Model-in-the-loop control};
+\node[font=\scriptsize, color=tumgray, anchor=north, yshift=2pt] at ($(mIn)!0.5!(cIn |- mIn)$) {optional Model-in-the-loop control};
 
 \end{tikzpicture}
