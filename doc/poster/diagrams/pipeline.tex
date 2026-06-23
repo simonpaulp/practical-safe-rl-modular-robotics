@@ -20,15 +20,15 @@
 \end{scope}
 
 % Main arrows
-\draw[arr] (mujoco) -- (policy) node[lbl] {policy};
+\draw[arr] (mujoco) -- (policy) node[lbl] {$\pi^*(a|s)$};
 
 % Policy <-> CRISP (perfectly horizontal, offset top/bottom)
-\draw[arr] ($(policy.east)+(0,0.25)$) -- ($(crisp.west)+(0,0.25)$) node[lbl] {actions};
-\draw[arr] ($(crisp.west)+(0,-0.25)$) -- ($(policy.east)+(0,-0.25)$) node[lbl below] {observations};
+\draw[arr] ($(policy.east)+(0,0.25)$) -- ($(crisp.west)+(0,0.25)$) node[lbl] {$a$};
+\draw[arr] ($(crisp.west)+(0,-0.25)$) -- ($(policy.east)+(0,-0.25)$) node[lbl below] {$s$};
 
 % CRISP <-> RobCo (perfectly horizontal, offset top/bottom)
-\draw[arr] ($(crisp.east)+(0,0.25)$) -- ($(robco.west)+(0,0.25)$) node[lbl] {torques};
-\draw[arr] ($(robco.west)+(0,-0.25)$) -- ($(crisp.east)+(0,-0.25)$) node[lbl below] {states};
+\draw[arr] ($(crisp.east)+(0,0.25)$) -- ($(robco.west)+(0,0.25)$) node[lbl] {$\tau_{joints}$};
+\draw[arr] ($(robco.west)+(0,-0.25)$) -- ($(crisp.east)+(0,-0.25)$) node[lbl below] {$x_{robot}}
 
 % Optional model-in-the-loop arrows (Mujoco <-> CRISP), rectangular, both above, in tumgray
 \coordinate (mTopOut) at ($(mujoco.north)+(-0.4,1.6)$);
