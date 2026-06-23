@@ -15,6 +15,7 @@
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{tikz}
+\usetikzlibrary{positioning,fit,backgrounds,arrows.meta, calc}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.14}
 \usepackage{anyfontsize}
@@ -73,12 +74,15 @@
   \begin{block}{Pipeline}
     \begin{figure}
       \centering
+        \resizebox{0.85\textwidth}{!}{
+          \input{diagrams/pipeline.tex}
+        }
       % TODO: replace with the actual pipeline figure, e.g.:
       % \includegraphics[width=0.95\textwidth]{graphics/pipeline.pdf}
-      \fbox{\parbox[c][8cm][c]{0.95\textwidth}{\centering
-        Mujoco Playground $\rightarrow$ control stack (ROS2) $\rightarrow$ CRISP Wrapper $\rightarrow$ RobCo robot \\
-        \textit{[placeholder -- insert pipeline diagram here]}
-      }}
+      % \fbox{\parbox[c][8cm][c]{0.95\textwidth}{\centering
+      %   Mujoco Playground $\rightarrow$ control stack (ROS2) $\rightarrow$ CRISP Wrapper $\rightarrow$ RobCo robot \\
+      %   \textit{[placeholder -- insert pipeline diagram here]}
+      % }}
     \end{figure}
   \end{block}
 

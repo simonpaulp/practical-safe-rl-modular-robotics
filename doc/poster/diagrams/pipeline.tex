@@ -1,0 +1,43 @@
+\begin{tikzpicture}[
+    node distance = 3.6cm,
+    box/.style = {draw, rounded corners, minimum width=2.7cm, minimum height=1.2cm, align=center, fill=white},
+    arr/.style = {-{Latex[length=2mm]}, thick},
+    lbl/.style = {midway, above, font=\scriptsize, align=center},
+    lbl below/.style = {midway, below, font=\scriptsize, align=center},
+    toplbl/.style = {font=\scriptsize, align=center, anchor=south}
+]
+
+% Nodes
+\node[box] (mujoco) {MuJoCo\\Playground};
+\node[box, right=of mujoco] (policy) {Policy\\Wrapper};
+\node[box, right=of policy] (crisp) {CRISP\\Control Stack\tiny\cite{pro2025crispcompliantros2}};
+\node[box, right=of crisp] (robco) {RobCo\\Robot};
+
+% ROS2 background box (uses theme highlight/alert colors)
+\begin{scope}[on background layer]
+\node[fill=lightorange, draw=tumorange, rounded corners, inner sep=0.4cm,
+      fit=(policy)(crisp), label={[font=\scriptsize, tumorange]above:ROS2 nodes}] (ros2box) {};
+\end{scope}
+
+% Main arrows
+\draw[arr] (mujoco) -- (policy) node[lbl] {policy};
+
+% Policy <-> CRISP (perfectly horizontal, offset top/bottom)
+\draw[arr] ($(policy.east)+(0,0.25)$) -- ($(crisp.west)+(0,0.25)$) node[lbl] {actions};
+\draw[arr] ($(crisp.west)+(0,-0.25)$) -- ($(policy.east)+(0,-0.25)$) node[lbl below] {observations};
+
+% CRISP <-> RobCo (perfectly horizontal, offset top/bottom)
+\draw[arr] ($(crisp.east)+(0,0.25)$) -- ($(robco.west)+(0,0.25)$) node[lbl] {torques};
+\draw[arr] ($(robco.west)+(0,-0.25)$) -- ($(crisp.east)+(0,-0.25)$) node[lbl below] {states};
+
+% Optional model-in-the-loop arrows (Mujoco <-> CRISP), rectangular, both above, in tumgray
+\coordinate (mTopOut) at ($(mujoco.north)+(-0.4,1.6)$);
+\coordinate (cTopOut) at ($(crisp.north)+(-0.4,1.6)$);
+\coordinate (mTopIn)  at ($(mujoco.north)+(0.4,1.9)$);
+\coordinate (cTopIn)  at ($(crisp.north)+(0.4,1.9)$);
+
+\draw[arr, draw=tumgray] ($(mujoco.north)+(-0.4,0)$) -- (mTopOut) -- (cTopOut |- mTopOut) -- ($(crisp.north)+(-0.4,0)$);
+\node[toplbl, color=tumgray] at ($(mTopIn)!0.5!(cTopIn)$) {optional Model in the loop control};
+\draw[arr, draw=tumgray] ($(crisp.north)+(0.4,0)$) -- (cTopIn) -- (mTopIn |- cTopIn) -- ($(mujoco.north)+(0.4,0)$);
+
+\end{tikzpicture}
