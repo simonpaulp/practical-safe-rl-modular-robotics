@@ -17,6 +17,11 @@ install(PROGRAMS
   DESTINATION lib/${PROJECT_NAME}
 )
 
+install(DIRECTORY
+  launch
+  DESTINATION share/${PROJECT_NAME}/
+)
+
 # Install the policy models folder so the binary can resolve relative paths
 install(DIRECTORY policy_models
   DESTINATION share/${PROJECT_NAME}
