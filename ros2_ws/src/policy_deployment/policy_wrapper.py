@@ -348,6 +348,9 @@ class PolicyWrapper(Node):
             or self.current_velocities is None
             or self.tcp_pos is None
         ):
+            self.get_logger().debug(
+                "current position, current velocity or tcp pos is None, skipping this iteration."
+            )
             return
 
         if self.control is None:
