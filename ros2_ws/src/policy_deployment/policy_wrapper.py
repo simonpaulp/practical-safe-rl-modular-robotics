@@ -387,6 +387,7 @@ class PolicyWrapper(Node):
         msg.name = list(JOINT_NAMES)
         msg.position = [float(value) for value in self.control]
         self.action_publisher.publish(msg)
+        self.get_logger().info(f"Published msg={msg}", throttle_duration_sec=1.0)
 
 
 def main(args=None) -> None:
