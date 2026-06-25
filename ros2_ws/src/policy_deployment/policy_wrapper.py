@@ -23,6 +23,7 @@ from brax.training.agents.ppo import networks as ppo_networks
 from geometry_msgs.msg import PoseStamped
 from ml_collections import config_dict
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 
 JOINT_STATE_TOPIC = "/joint_states"
@@ -169,13 +170,13 @@ class PolicyWrapper(Node):
             JointState,
             joint_state_topic,
             self._joint_state_callback,
-            10,
+            qos_profile_sensor_data,
         )
         self.create_subscription(
             PoseStamped,
             tcp_pose_topic,
             self._tcp_pose_callback,
-            10,
+            qos_profile_sensor_data,
         )
         self.action_publisher = self.create_publisher(JointState, action_topic, 10)
 
