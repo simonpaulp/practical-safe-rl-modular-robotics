@@ -37,6 +37,10 @@ rm -f crisp_controllers/COLCON_IGNORE
 # Required to successfully compile with pinnochio 4.0.0 because upstream crisp has include order issues!
 python3 "${SCRIPT_DIR}/patch_crisp_controllers_for_jazzy_pinocchio.py" "${SCRIPT_DIR}/ros2_ws/src/crisp_controllers"
 
+cd ${SCRIPT_DIR}/ros2_ws/src
+# For connecting mujoco to the ros stack
+git clone https://gitlab.lrz.de/cps-sl/student/practical-safe-rl-modular-robotics_ss26_t1.git -b add-ros2-packages || true
+
 cd ${SCRIPT_DIR}/ros2_ws
 
 set +x

@@ -12,6 +12,7 @@ ros2_ws/bag_files
 # external packages
 ros2_ws/src/robco_ros2
 ros2_ws/src/crisp_controllers
+ros2_ws/src/practical-safe-rl-modular-robotics_ss26_t1
 
 # Gitdigest
 digest.txt
