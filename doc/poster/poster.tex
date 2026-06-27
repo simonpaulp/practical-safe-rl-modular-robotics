@@ -89,29 +89,27 @@
     \begin{column}{\colwidth}
       \begin{block}{\LARGE Reinforcement Learning}
         \Large
+        \textbf{RobCo to MJX pipeline:\\}
+          A conversion pipeline automatically turns RobCo xacro/URDF
+          descriptions into a MuJoCo/MJX~\cite{zakka2025mujoco} training setup.
+          This enables enables highly parallelized PPO training without manual
+          model conversion.
+
+        \Large
         \textbf{Training reach policy:\\}
-        A reach policy is trained with PPO using MJX.
-        The reward shapes a saturating incentive on the TCP-to-target
-        distance in $\mathbb{R}^{3}$, penalized by action and joint velocity
-        magnitude:
+        For demonstration, a reach policy is trained.
+        The reward incentivises a low TCP-to-target distance in $\mathbb{R}^{3}$,
+        penalized by action and joint velocity magnitude:
         \begin{equation}
           r = w_d\left(1-\tanh(k\,\|x_{tcp}-x_{desired}\|_2)\right) - w_a\|a\|_2^2 - w_v\|\dot{q}\|_2^2
         \end{equation}
         The policy outputs normalized deltas $a~\in~[-1,1]^{6}$ that
-        increment the previous joint position setpoint $q_{ref}(t-1)$:
+        increment the previous joint position setpoint:
         \begin{equation}
           q_{ref}(t) = \mathrm{clip}[~q_{ref}(t-1) + \alpha \cdot a(t),\ q_{min},\ q_{max}~]
         \end{equation}
-        \Large
-        \textbf{Reducing sim-to-real gap:\\}
-        Several actions reduce the gap between simulation and hardware
-        deployment:
-        \begin{itemize}
-          \item policy is trained in zero gravity since RobCo internally
-          compensates for that
-          \item control gains from robot control stack are used
-          \item domain randomization + noise injection
-        \end{itemize}
+        The gap between simulation and hardware deployment is reduced by
+        training in zero-gravity with domain randomization and noise injection.
       \end{block}
     \end{column}
 
@@ -130,7 +128,7 @@
         \textbf{CRISP Control Stack:\\}
         The CRISP~\cite{pro2025crispcompliantros2} joint-space PD controller
         translates the joint setpoints $q_{ref}$ into a 1 kHz torque control signal
-        $\tau_{control}$ that is fed into to the robot.
+        $\tau_{control}$ that is fed into to the robot (or the simulation).
         During that, the controller follows:
         \begin{equation}
           \begin{split}
@@ -138,7 +136,7 @@
                               +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q_{ref}} - \dot{q}) \\
           \end{split}
         \end{equation}
-
+        \par
         \Large
         \textbf{RobCo ROS interface:\\}
         The RobCo Light Leo offers a ROS2 interface that allows controlling it
@@ -148,9 +146,6 @@
         \begin{equation}
           \tau = \tau_{gravity} + \tau_{coriolis} + \tau_{control}
         \end{equation}
-
-
-
       \end{block}
     \end{column}
 
@@ -158,9 +153,12 @@
 
     \begin{column}{\colwidth}
       \begin{block}{\LARGE Results}
-        \begin{center}
-          \includegraphics[width=30cm]{graphics/result.jpg}
-        \end{center}
+        \begin{figure}
+          \begin{center}
+            \includegraphics[width=28cm]{graphics/result.jpg}\\
+            \Large TCP position with deployed policy (dummy plot)
+          \end{center}
+        \end{figure}
       \end{block}
 
       \begin{block}{\LARGE References}
