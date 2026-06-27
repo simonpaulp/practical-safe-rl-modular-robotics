@@ -20,7 +20,7 @@
 \end{scope}
 
 % Main arrows
-\draw[arr] (mujoco) -- (policy) node[lbl] {$\pi^*(a|s)$};
+\draw[arr, dotted] (mujoco) -- (policy) node[lbl] {$\pi^*(a|s)$};
 
 % Policy <-> CRISP
 \draw[arr] ($(policy.east)+(0,0.25)$) -- ($(crisp.west)+(0,0.25)$) node[lbl] {$q_{ref}$};

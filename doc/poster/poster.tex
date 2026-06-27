@@ -94,7 +94,6 @@
           descriptions into a MuJoCo/MJX~\cite{zakka2025mujoco} training setup.
           This enables enables highly parallelized PPO training without manual
           model conversion.
-
         \Large
         \textbf{Training reach policy:\\}
         For demonstration, a reach policy is trained.
@@ -102,11 +101,6 @@
         penalized by action and joint velocity magnitude:
         \begin{equation}
           r = w_d\left(1-\tanh(k\,\|x_{tcp}-x_{desired}\|_2)\right) - w_a\|a\|_2^2 - w_v\|\dot{q}\|_2^2
-        \end{equation}
-        The policy outputs normalized deltas $a~\in~[-1,1]^{6}$ that
-        increment the previous joint position setpoint:
-        \begin{equation}
-          q_{ref}(t) = \mathrm{clip}[~q_{ref}(t-1) + \alpha \cdot a(t),\ q_{min},\ q_{max}~]
         \end{equation}
         The gap between simulation and hardware deployment is reduced by
         training in zero-gravity with domain randomization and noise injection.
