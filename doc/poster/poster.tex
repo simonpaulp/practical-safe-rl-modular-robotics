@@ -87,13 +87,22 @@
     \separatorcolumn
 
     \begin{column}{\colwidth}
+      \begin{block}{\LARGE Motivation}
+        \Large
+        The infamous \textbf{``Sim-to-real gap''} is known to be nutorious.
+        Policies working in simulation often stop doing so on hardware.
+        To bridge this gap, we present a full simulation-to-hardware pipeline
+        for a RobCo robot.
+      \end{block}
+
       \begin{block}{\LARGE Reinforcement Learning}
         \Large
         \textbf{RobCo to MJX pipeline:\\}
           A conversion pipeline automatically turns RobCo xacro/URDF
           descriptions into a MuJoCo/MJX~\cite{zakka2025mujoco} training setup.
           This enables enables highly parallelized PPO training without manual
-          model conversion.
+          model conversion.\\
+        \par
         \Large
         \textbf{Training reach policy:\\}
         For demonstration, a reach policy is trained.
@@ -102,8 +111,8 @@
         \begin{equation}
           r = w_d\left(1-\tanh(k\,\|x_{tcp}-x_{desired}\|_2)\right) - w_a\|a\|_2^2 - w_v\|\dot{q}\|_2^2
         \end{equation}
-        The gap between simulation and hardware deployment is reduced by
-        training in zero-gravity with domain randomization and noise injection.
+        Domain randomization, noise injection, and zero-gravity training aim to
+        reduce the gap to hardware.
       \end{block}
     \end{column}
 
@@ -122,7 +131,7 @@
         \textbf{CRISP Control Stack:\\}
         The CRISP~\cite{pro2025crispcompliantros2} joint-space PD controller
         translates the joint setpoints $q_{ref}$ into a 1 kHz torque control signal
-        $\tau_{control}$ that is fed into to the robot (or the simulation).
+        $\tau_{control}$ that is fed into to the robot.
         During that, the controller follows:
         \begin{equation}
           \begin{split}
@@ -130,6 +139,8 @@
                               +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q_{ref}} - \dot{q}) \\
           \end{split}
         \end{equation}
+        The controller can also feed into the simulation, allowing great
+        insights about simulation vs. hardware.
         \par
         \Large
         \textbf{RobCo ROS interface:\\}
@@ -149,7 +160,7 @@
       \begin{block}{\LARGE Results}
         \begin{figure}
           \begin{center}
-            \includegraphics[width=28cm]{graphics/result.jpg}\\
+            \includegraphics[width=32cm]{graphics/result.jpg}\\
             \Large TCP position with deployed policy (dummy plot)
           \end{center}
         \end{figure}
