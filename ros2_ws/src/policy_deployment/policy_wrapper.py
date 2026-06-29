@@ -161,7 +161,7 @@ class PolicyWrapper(Node):
         joint_state_topic: str,
         tcp_pose_topic: str,
         action_topic: str,
-        path_to_checkpoint: str,
+        path_to_checkpoint: str | Path,
         freq_in_hz: float,
     ) -> None:
         super().__init__("policy_wrapper")
@@ -407,6 +407,7 @@ class PolicyWrapper(Node):
         msg.name = list(JOINT_NAMES)
         msg.position = [float(value) for value in self.control]
         self.action_publisher.publish(msg)
+
         self.get_logger().info(f"Published msg={msg}", throttle_duration_sec=1.0)
 
 
