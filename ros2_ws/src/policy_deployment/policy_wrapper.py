@@ -414,11 +414,7 @@ def main(args=None) -> None:
     rclpy.init(args=args)
 
     package_share_dir = get_package_share_directory("policy_deployment")
-    path_to_checkpoint = os.path.join(
-        package_share_dir,
-        "policy_models",
-        CHECKPOINT_DIR_NAME,
-    )
+    path_to_checkpoint = Path(package_share_dir) / "policy_models" / CHECKPOINT_DIR_NAME
 
     node = PolicyWrapper(
         joint_state_topic=JOINT_STATE_TOPIC,
