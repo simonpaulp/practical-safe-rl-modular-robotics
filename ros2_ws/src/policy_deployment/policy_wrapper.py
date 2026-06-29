@@ -198,11 +198,14 @@ class PolicyWrapper(Node):
         dt = 1.0 / freq_in_hz
         self.timer = self.create_timer(dt, self.inference)
 
-    def _joint_state_callback(self, msg: JointState) -> None:
-        index_by_name = {name: index for index, name in enumerate(msg.name)}
+    def _verify_joints(
+        self, msg: JointState, joint_index_by_name: dict[int, str]
+    ) -> None:
 
         missing_joint_names = [
-            joint_name for joint_name in JOINT_NAMES if joint_name not in index_by_name
+            joint_name
+            for joint_name in JOINT_NAMES
+            if joint_name not in joint_index_by_name
         ]
         if missing_joint_names:
             self.get_logger().error(
@@ -210,7 +213,9 @@ class PolicyWrapper(Node):
             )
             return
 
-        required_indices = [index_by_name[joint_name] for joint_name in JOINT_NAMES]
+        required_indices = [
+            joint_index_by_name[joint_name] for joint_name in JOINT_NAMES
+        ]
         max_required_index = max(required_indices)
 
         if len(msg.position) <= max_required_index:
@@ -229,12 +234,22 @@ class PolicyWrapper(Node):
             )
             return
 
+    def _joint_state_callback(self, msg: JointState) -> None:
+        joint_index_by_name = {name: index for index, name in enumerate(msg.name)}
+        self._verify_joints(msg, joint_index_by_name)
+
         self.current_positions = np.array(
-            [msg.position[index_by_name[joint_name]] for joint_name in JOINT_NAMES],
+            [
+                msg.position[joint_index_by_name[joint_name]]
+                for joint_name in JOINT_NAMES
+            ],
             dtype=np.float32,
         )
         self.current_velocities = np.array(
-            [msg.velocity[index_by_name[joint_name]] for joint_name in JOINT_NAMES],
+            [
+                msg.velocity[joint_index_by_name[joint_name]]
+                for joint_name in JOINT_NAMES
+            ],
             dtype=np.float32,
         )
 
