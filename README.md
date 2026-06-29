@@ -166,6 +166,15 @@ ros2 launch signal_publisher publish_signal.launch.py test_type:=<TEST_TYPE>
 To deploy a RL policy to the robot, copy a checkpoint folder of the policy
 into `ros2_ws/src/policy_deployment/policy_models`.
 
+### Testing ROS stack in simulation
+To verify that the ROS stack is working correctly and policy actions do not cause robot damage, a ROS-mujoco bridge can be used to test the imported checkpoint on a single robot:
+
+```
+./build-and-run.sh
+source ros2_ws/install/setup.bash
+ros2 launch policy_deployment mujoco_sim2real.launch.py
+```
+
 ## Help
 
 For issues regarding controlling the robot, refer to the
