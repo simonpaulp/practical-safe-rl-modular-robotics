@@ -1,0 +1,44 @@
+\begin{tikzpicture}[
+    node distance = 3.6cm,
+    box/.style = {draw, rounded corners, minimum width=2.7cm, minimum height=1.2cm, align=center, fill=white},
+    arr/.style = {-{Latex[length=2mm]}, thick},
+    lbl/.style = {midway, above, font=\scriptsize, align=center},
+    lbl below/.style = {midway, below, font=\scriptsize, align=center},
+    toplbl/.style = {font=\scriptsize, align=center, anchor=south}
+]
+
+% Nodes
+\node[box] (mujoco) {\includegraphics[width=9cm]{graphics/robco_mujoco.jpeg}\\\footnotesize MuJoCo Playground\tiny\cite{zakka2025mujoco}};
+\node[box, right=6cm of mujoco] (policy) {Policy\\Wrapper};
+\node[box, right=of policy] (crisp) {CRISP\\Control Stack\tiny\cite{pro2025crispcompliantros2}};
+\node[box, right=6cm of crisp] (robco) {\includegraphics[width=9cm]{graphics/robco_lab.jpeg}\\\footnotesize RobCo Robot};
+
+% ROS2 background box
+\begin{scope}[on background layer]
+\node[fill=lightorange, draw=tumorange, rounded corners, inner sep=0.4cm,
+      fit=(policy)(crisp), label={[font=\scriptsize, tumorange]below:ROS2 nodes}] (ros2box) {};
+\end{scope}
+
+% Main arrows
+\draw[arr, dotted] (mujoco) -- (policy) node[lbl] {$\pi^*(a|s)$} node[lbl below] {\textit{imported once}};
+
+% Policy <-> CRISP
+\draw[arr] ($(policy.east)+(0,0.25)$) -- ($(crisp.west)+(0,0.25)$) node[lbl] {$q_{ref}$};
+\draw[arr] ($(crisp.west)+(0,-0.25)$) -- ($(policy.east)+(0,-0.25)$) node[lbl below] {$q$, $x_{tcp}$};
+
+% CRISP <-> RobCo
+\draw[arr] ($(crisp.east)+(0,0.25)$) -- ($(robco.west)+(0,0.25)$) node[lbl] {$\tau_{control}$};
+\draw[arr] ($(robco.west)+(0,-0.25)$) -- ($(crisp.east)+(0,-0.25)$) node[lbl below] {$q$, $x_{tcp}$};
+
+% Optional model-in-the-loop arrows (Mujoco <-> CRISP)
+\coordinate (mIn)  at ([yshift=-1.5cm]mujoco.north east);
+\coordinate (cIn)  at ([xshift=-0.2cm]crisp.north);
+
+% Mujoco <-> CRISP (Horizontal then Vertical - 1 Turn)
+% \draw[arr, draw=tumgray] (mIn) -| (cIn);
+\draw[arr, {Latex[length=2mm]}-{Latex[length=2mm]}, draw=tumgray] (mIn) -| (cIn);
+
+% Annotation tightly below the lower horizontal section
+\node[font=\scriptsize, color=tumgray, anchor=north, yshift=2pt] at ($(mIn)!0.5!(cIn |- mIn)$) {optional Model-in-the-loop control};
+
+\end{tikzpicture}
