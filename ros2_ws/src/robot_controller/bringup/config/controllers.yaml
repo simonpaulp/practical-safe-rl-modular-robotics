@@ -132,8 +132,8 @@ crisp_controller:
     # sigmoid per joint friction model:
     # fp1: amplitude [Nm], fp2: slope, fp3: velocity offset [rad/s]
     friction:
-      fp1: [2.0, 2.0, 1.0, 1.0, 1.0, 1.0]
-      fp2: [2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+      fp1: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      fp2: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
       fp3: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
     # Exponential Moving Average (EMA) smoothing
