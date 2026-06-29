@@ -39,7 +39,7 @@ python3 "${SCRIPT_DIR}/patch_crisp_controllers_for_jazzy_pinocchio.py" "${SCRIPT
 
 cd ${SCRIPT_DIR}/ros2_ws/src
 # For connecting mujoco to the ros stack
-git clone https://gitlab.lrz.de/00000000014C3161/practical-safe-rl-modular-robotics_ss26_t1.git -b add-ros2-packages || true
+git clone git@gitlab.lrz.de:cps-sl/student/practical-safe-rl-modular-robotics_ss26_t1.git -b add-ros2-packages || true
 
 cd ${SCRIPT_DIR}/ros2_ws
 
