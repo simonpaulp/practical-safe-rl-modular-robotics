@@ -199,9 +199,10 @@ class PolicyWrapper(Node):
         self.timer = self.create_timer(dt, self.inference)
 
     def _verify_joints(
-        self, msg: JointState, joint_index_by_name: dict[int, str]
-    ) -> None:
-
+        self,
+        msg: JointState,
+        joint_index_by_name: dict[str, int],
+    ) -> bool:
         missing_joint_names = [
             joint_name
             for joint_name in JOINT_NAMES
@@ -211,7 +212,7 @@ class PolicyWrapper(Node):
             self.get_logger().error(
                 f"JointState message is missing required joints: {missing_joint_names}"
             )
-            return
+            return False
 
         required_indices = [
             joint_index_by_name[joint_name] for joint_name in JOINT_NAMES
@@ -224,7 +225,7 @@ class PolicyWrapper(Node):
                 f"required joints. len(position)={len(msg.position)}, "
                 f"max_required_index={max_required_index}"
             )
-            return
+            return False
 
         if len(msg.velocity) <= max_required_index:
             self.get_logger().error(
@@ -232,11 +233,15 @@ class PolicyWrapper(Node):
                 f"required joints. len(velocity)={len(msg.velocity)}, "
                 f"max_required_index={max_required_index}"
             )
-            return
+            return False
+
+        return True
 
     def _joint_state_callback(self, msg: JointState) -> None:
         joint_index_by_name = {name: index for index, name in enumerate(msg.name)}
-        self._verify_joints(msg, joint_index_by_name)
+
+        if not self._verify_joints(msg, joint_index_by_name):
+            return
 
         self.current_positions = np.array(
             [
