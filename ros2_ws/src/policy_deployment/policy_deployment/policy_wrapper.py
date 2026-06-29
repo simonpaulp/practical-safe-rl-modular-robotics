@@ -197,6 +197,7 @@ class PolicyWrapper(Node):
 
         dt = 1.0 / freq_in_hz
         self.timer = self.create_timer(dt, self.inference)
+        self.get_logger().info("PolicyWrapper init done.")
 
     def _verify_joints(
         self,
@@ -239,6 +240,7 @@ class PolicyWrapper(Node):
 
     def _joint_state_callback(self, msg: JointState) -> None:
         joint_index_by_name = {name: index for index, name in enumerate(msg.name)}
+        self.get_logger().info("Joint state callback")
 
         if not self._verify_joints(msg, joint_index_by_name):
             return
@@ -259,6 +261,7 @@ class PolicyWrapper(Node):
         )
 
     def _tcp_pose_callback(self, msg: PoseStamped) -> None:
+        self.get_logger().info("TCp pose state callback")
         self.tcp_pos = np.array(
             [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
             dtype=np.float32,
@@ -368,8 +371,9 @@ class PolicyWrapper(Node):
             or self.current_velocities is None
             or self.tcp_pos is None
         ):
-            self.get_logger().debug(
-                "current position, current velocity or tcp pos is None, skipping this iteration."
+            self.get_logger().info(
+                "current position, current velocity or tcp pos is None, skipping this iteration.",
+                throttle_duration_sec=0.1,
             )
             return
 
@@ -392,6 +396,7 @@ class PolicyWrapper(Node):
         )
 
         delta = self.forward_pass(obs)
+        self.get_logger().info("Forward pass done")
 
         # Mirrors the RobcoReach environment step logic:
         # arm_ctrl = clip(arm_ctrl_prev + action * action_scale)
