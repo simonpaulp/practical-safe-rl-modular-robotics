@@ -1,30 +1,18 @@
 #!/usr/bin/env python3
 
-import json
-import os
+from __future__ import annotations
+
 from pathlib import Path
 
-# Keep the important runtime environment behavior close to train_jax_ppo.py.
-# These must be set before importing jax.
-xla_flags = os.environ.get("XLA_FLAGS", "")
-if "--xla_gpu_triton_gemm_any=True" not in xla_flags:
-    xla_flags = f"{xla_flags} --xla_gpu_triton_gemm_any=True".strip()
-os.environ["XLA_FLAGS"] = xla_flags
-os.environ["XLA_PYTHON_CLIENT_PREALLOCATE"] = "false"
-
-import jax
-import jax.numpy as jnp
 import numpy as np
 import rclpy
 from ament_index_python.packages import get_package_share_directory
-from brax.training import checkpoint as brax_checkpoint
-from brax.training import networks as brax_networks
-from brax.training.agents.ppo import networks as ppo_networks
 from geometry_msgs.msg import PoseStamped
-from ml_collections import config_dict
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
+
+from policy_deployment.policy_loader import BraxPpoPolicy
 
 JOINT_STATE_TOPIC = "/joint_states"
 TCP_POSE_TOPIC = "/current_pose"
@@ -52,108 +40,6 @@ NUM_ARM_JOINTS = len(JOINT_NAMES)
 # deployment. The policy will behave as if this is the active reach target.
 TARGET_POS_IN_M = np.array([0.35, -0.28, 0.7], dtype=np.float32)
 
-_KERNEL_INITIALIZER_FN_KEYWORDS = (
-    "policy_network_kernel_init_fn",
-    "value_network_kernel_init_fn",
-    "q_network_kernel_init_fn",
-    "mean_kernel_init_fn",
-)
-
-
-def _load_ppo_network_config(
-    checkpoint_path: str | Path,
-) -> config_dict.ConfigDict:
-    """Loads ppo_network_config.json using brax. We do not use brax.training.checkpoint.load_config()
-    because the installed Brax version crashes when an initializer field is null.
-
-    The conversion below mirrors the official loader, but skips registry lookup
-    for None initializer fields. The returned ConfigDict can still be passed
-    directly into brax_checkpoint.get_network(), so the actual network
-    reconstruction, including observation normalization, is delegated to Brax.
-    """
-    checkpoint_path = Path(checkpoint_path)
-    config_path = checkpoint_path / "ppo_network_config.json"
-
-    if not config_path.is_file():
-        raise FileNotFoundError(
-            f"Expected PPO network config at {config_path}, but the file does not exist."
-        )
-
-    with config_path.open("r", encoding="utf-8") as f:
-        loaded_dict = json.load(f)
-
-    if "network_factory_kwargs" not in loaded_dict:
-        raise ValueError(
-            f"{config_path} does not contain required key 'network_factory_kwargs'."
-        )
-
-    if "normalize_observations" not in loaded_dict:
-        raise ValueError(
-            f"{config_path} does not contain required key 'normalize_observations'."
-        )
-
-    network_factory_kwargs = loaded_dict["network_factory_kwargs"]
-
-    activation_name = network_factory_kwargs.get("activation")
-    if activation_name is not None:
-        if activation_name not in brax_networks.ACTIVATION:
-            available_activations = sorted(brax_networks.ACTIVATION.keys())
-            raise ValueError(
-                f"Unsupported activation in {config_path}: {activation_name!r}. "
-                f"Available Brax activations: {available_activations}"
-            )
-        network_factory_kwargs["activation"] = brax_networks.ACTIVATION[activation_name]
-
-    for init_fn_name in _KERNEL_INITIALIZER_FN_KEYWORDS:
-        if init_fn_name not in network_factory_kwargs:
-            continue
-
-        initializer_name = network_factory_kwargs[init_fn_name]
-        if initializer_name is None:
-            continue
-
-        if initializer_name not in brax_networks.KERNEL_INITIALIZER:
-            available_initializers = sorted(brax_networks.KERNEL_INITIALIZER.keys())
-            raise ValueError(
-                f"Unsupported kernel initializer for {init_fn_name} in "
-                f"{config_path}: {initializer_name!r}. "
-                f"Available Brax initializers: {available_initializers}"
-            )
-
-        network_factory_kwargs[init_fn_name] = brax_networks.KERNEL_INITIALIZER[
-            initializer_name
-        ]
-
-    return config_dict.create(**loaded_dict)
-
-
-def _extract_observation_shape(
-    ppo_network_config: config_dict.ConfigDict,
-    policy_obs_key: str,
-) -> tuple[int, ...]:
-    observation_size = ppo_network_config.to_dict()["observation_size"]
-
-    if policy_obs_key not in observation_size:
-        raise ValueError(
-            f"Policy obs key {policy_obs_key!r} not found in checkpoint observation "
-            f"config. Available keys: {sorted(observation_size.keys())}"
-        )
-
-    observation_entry = observation_size[policy_obs_key]
-
-    if isinstance(observation_entry, dict):
-        if "shape" not in observation_entry:
-            raise ValueError(
-                f"Observation config entry for {policy_obs_key!r} is a dict but has "
-                f"no 'shape' key: {observation_entry}"
-            )
-        return tuple(int(dim) for dim in observation_entry["shape"])
-
-    if hasattr(observation_entry, "shape"):
-        return tuple(int(dim) for dim in observation_entry.shape)
-
-    return tuple(int(dim) for dim in observation_entry)
-
 
 class PolicyWrapper(Node):
     def __init__(
@@ -180,12 +66,10 @@ class PolicyWrapper(Node):
         )
         self.action_publisher = self.create_publisher(JointState, action_topic, 10)
 
-        self.policy_obs_key = "state"
-        self.observation_shape: tuple[int, ...] | None = None
-        self.action_size: int | None = None
-
-        self.inference_rng_key = jax.random.PRNGKey(0)
-        self._jit_inference_fn = self._load_policy(path_to_checkpoint)
+        self.policy = BraxPpoPolicy(
+            path_to_checkpoint,
+            log_info=self.get_logger().info,
+        )
 
         self.current_positions: np.ndarray | None = None
         self.current_velocities: np.ndarray | None = None
@@ -240,7 +124,6 @@ class PolicyWrapper(Node):
 
     def _joint_state_callback(self, msg: JointState) -> None:
         joint_index_by_name = {name: index for index, name in enumerate(msg.name)}
-        self.get_logger().info("Joint state callback")
 
         if not self._verify_joints(msg, joint_index_by_name):
             return
@@ -261,82 +144,13 @@ class PolicyWrapper(Node):
         )
 
     def _tcp_pose_callback(self, msg: PoseStamped) -> None:
-        self.get_logger().info("TCp pose state callback")
         self.tcp_pos = np.array(
             [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
             dtype=np.float32,
         )
 
-    def _load_policy(self, checkpoint_path: str):
-        checkpoint_path = Path(checkpoint_path)
-
-        if not checkpoint_path.is_dir():
-            raise FileNotFoundError(
-                f"Checkpoint path does not exist or is not a directory: {checkpoint_path}"
-            )
-
-        ppo_network_config = _load_ppo_network_config(checkpoint_path)
-        network_factory_kwargs = ppo_network_config.to_dict()["network_factory_kwargs"]
-
-        self.policy_obs_key = network_factory_kwargs.get("policy_obs_key", "state")
-        self.observation_shape = _extract_observation_shape(
-            ppo_network_config,
-            self.policy_obs_key,
-        )
-        self.action_size = int(ppo_network_config.action_size)
-
-        params = brax_checkpoint.load(checkpoint_path)
-
-        normalizer_params = params[0]
-        normalizer_mean = getattr(normalizer_params, "mean", None)
-        if (
-            isinstance(normalizer_mean, dict)
-            and self.policy_obs_key not in normalizer_mean
-        ):
-            raise ValueError(
-                f"Normalizer params do not contain obs key {self.policy_obs_key!r}. "
-                f"Available normalizer keys: {sorted(normalizer_mean.keys())}"
-            )
-
-        # brax_checkpoint.get_network() applies running_statistics.normalize as the
-        # preprocess_observations_fn when normalize_observations=True in the checkpoint.
-        ppo_network = brax_checkpoint.get_network(
-            ppo_network_config,
-            ppo_networks.make_ppo_networks,
-        )
-
-        inference_fn = ppo_networks.make_inference_fn(ppo_network)(
-            params,
-            deterministic=True,
-        )
-        jit_inference_fn = jax.jit(inference_fn)
-
-        dummy_obs = {
-            self.policy_obs_key: jnp.zeros(self.observation_shape, dtype=jnp.float32)
-        }
-        dummy_action, _ = jit_inference_fn(dummy_obs, self.inference_rng_key)
-        dummy_action.block_until_ready()
-
-        if tuple(dummy_action.shape) != (self.action_size,):
-            raise ValueError(
-                f"Policy dummy action has shape {tuple(dummy_action.shape)}, expected "
-                f"{(self.action_size,)}."
-            )
-
-        self.get_logger().info(
-            "Successfully loaded policy. "
-            f"checkpoint_path={checkpoint_path}, "
-            f"policy_obs_key={self.policy_obs_key!r}, "
-            f"observation_shape={self.observation_shape}, "
-            f"action_size={self.action_size}, "
-            f"normalize_observations={bool(ppo_network_config.normalize_observations)}, "
-            f"dummy_action={np.asarray(jax.device_get(dummy_action), dtype=np.float32)}"
-        )
-
-        return jit_inference_fn
-
-    def forward_pass(self, obs: np.ndarray) -> np.ndarray:
-        """Run one deterministic policy forward pass and return a 6D action.
+    def _build_observation(self) -> np.ndarray:
+        """Build the 27D deployment observation.
 
         Observation layout, 27 dims, must match _get_obs() in reach.py:
 
@@ -347,23 +161,35 @@ class PolicyWrapper(Node):
             [21:24]   target_pos     reach target           m
             [24:27]   tcp_to_target  target_pos - tcp_pos   m
         """
-        if self.observation_shape is None:
-            raise RuntimeError("Policy observation shape was not initialized.")
-
-        if tuple(obs.shape) != self.observation_shape:
-            raise ValueError(
-                f"Observation has shape {tuple(obs.shape)}, expected "
-                f"{self.observation_shape}."
+        if self.current_positions is None:
+            raise RuntimeError(
+                "Cannot build observation because current_positions is None."
             )
 
-        obs_jax = jnp.asarray(obs, dtype=jnp.float32)
-        action, _ = self._jit_inference_fn(
-            {self.policy_obs_key: obs_jax},
-            self.inference_rng_key,
-        )
+        if self.current_velocities is None:
+            raise RuntimeError(
+                "Cannot build observation because current_velocities is None."
+            )
 
-        clipped_action = jnp.clip(action, -1.0, 1.0)
-        return np.asarray(jax.device_get(clipped_action), dtype=np.float32)
+        if self.tcp_pos is None:
+            raise RuntimeError("Cannot build observation because tcp_pos is None.")
+
+        if self.control is None:
+            raise RuntimeError("Cannot build observation because control is None.")
+
+        tcp_to_target = TARGET_POS_IN_M - self.tcp_pos
+
+        return np.concatenate(
+            [
+                self.current_positions,  # 6  arm_qpos
+                self.current_velocities,  # 6  arm_qvel
+                self.control,  # 6  arm_ctrl
+                self.tcp_pos,  # 3  tcp_pos
+                TARGET_POS_IN_M,  # 3  target_pos
+                tcp_to_target,  # 3  tcp_to_target
+            ],
+            dtype=np.float32,
+        )
 
     def inference(self) -> None:
         if (
@@ -381,22 +207,14 @@ class PolicyWrapper(Node):
             # The first deployment arm_ctrl should be a sensible position target.
             self.control = self.current_positions.copy()
 
-        tcp_to_target = TARGET_POS_IN_M - self.tcp_pos
+        obs = self._build_observation()
+        delta = self.policy.forward_pass(obs)
 
-        obs = np.concatenate(
-            [
-                self.current_positions,  # 6  arm_qpos
-                self.current_velocities,  # 6  arm_qvel
-                self.control,  # 6  arm_ctrl
-                self.tcp_pos,  # 3  tcp_pos
-                TARGET_POS_IN_M,  # 3  target_pos
-                tcp_to_target,  # 3  tcp_to_target
-            ],
-            dtype=np.float32,
-        )
-
-        delta = self.forward_pass(obs)
-        self.get_logger().info("Forward pass done")
+        if tuple(delta.shape) != (NUM_ARM_JOINTS,):
+            raise ValueError(
+                f"Policy returned action with shape {tuple(delta.shape)}, expected "
+                f"{(NUM_ARM_JOINTS,)}."
+            )
 
         # Mirrors the RobcoReach environment step logic:
         # arm_ctrl = clip(arm_ctrl_prev + action * action_scale)
