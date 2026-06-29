@@ -1,0 +1,182 @@
+% Gemini theme
+% https://github.com/anishathalye/gemini
+
+\documentclass[final]{beamer}
+
+% ====================
+% Packages
+% ====================
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[size=custom,width=118.9,height=84.1,scale=1.18]{beamerposter}
+\usetheme{gemini}
+\usecolortheme{gemini}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,backgrounds,arrows.meta, calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.14}
+\usepackage{anyfontsize}
+
+% ====================
+% Lengths
+% ====================
+
+% If you have N columns, choose \sepwidth and \colwidth such that
+% (N+1)*\sepwidth + N*\colwidth = \paperwidth
+\newlength{\sepwidth}
+\newlength{\colwidth}
+\setlength{\sepwidth}{0.025\paperwidth}
+\setlength{\colwidth}{0.3\paperwidth}
+
+\newcommand{\separatorcolumn}{\begin{column}{\sepwidth}\end{column}}
+
+% ====================
+% Title
+% ====================
+
+\title{From Simulation To Hardware: Deploying policies onto a RobCo robot}
+
+\author{Veit Gemmer \and Loukas Kordos \and Simon Pietsch}
+
+\institute[shortinst]{School of Computation, Information and Technology (CIT)
+}
+
+% ====================
+% Footer (optional)
+% ====================
+
+\footercontent{
+  \today \hfill
+  Safe Reinforcement Learning for Modular Robots: SS26, Group 2\hfill
+  Supervisor: Marlon M\"uller}
+% (can be left out to remove footer)
+
+% ====================
+% Logo (optional)
+% ====================
+
+% use this to include logos on the left and/or right side of the header:
+\logoright{\includegraphics[height=7cm]{graphics/csp_circle_white.pdf}}
+\logoleft{\includegraphics[height=7cm]{graphics/tum_logo_white.pdf}}
+
+% ====================
+% Body
+% ====================
+
+\begin{document}
+
+\begin{frame}[t]
+\vspace{2cm}
+  \begin{figure}
+    \centering
+      \resizebox{0.85\textwidth}{!}{
+        \input{diagrams/pipeline.tex}
+      }
+  \end{figure}
+
+  % --------------------------------------------------------
+  % Three columns below the pipeline
+  % --------------------------------------------------------
+  \begin{columns}[t]
+    \separatorcolumn
+
+    \begin{column}{\colwidth}
+      \begin{block}{\LARGE Motivation}
+        \Large
+        The infamous \textbf{``Sim-to-real gap''} is known to be notorious.
+        Policies working in simulation often stop doing so on hardware.
+        To bridge this gap, we present a full simulation-to-hardware pipeline
+        for a RobCo robot.
+      \end{block}
+
+      \begin{block}{\LARGE Reinforcement Learning}
+        \Large
+        \textbf{RobCo to MJX pipeline:\\}
+          A conversion pipeline automatically turns RobCo xacro/URDF
+          descriptions into a MuJoCo/MJX~\cite{zakka2025mujoco} training setup.
+          This enables enables highly parallelized PPO training without manual
+          model conversion.\\
+        \par
+        \Large
+        \textbf{Training reach policy:\\}
+        For demonstration, a reach policy is trained.
+        The reward incentivises a low TCP-to-target distance in $\mathbb{R}^{3}$,
+        penalized by action and joint velocity magnitude:
+        \begin{equation}
+          r = w_d\left(1-\tanh(k\,\|x_{tcp}-x_{desired}\|_2)\right) - w_a\|a\|_2^2 - w_v\|\dot{q}\|_2^2
+        \end{equation}
+        Domain randomization, noise injection, and zero-gravity training aim to
+        reduce the gap to hardware.
+      \end{block}
+    \end{column}
+
+    \separatorcolumn
+
+    \begin{column}{\colwidth}
+      \begin{block}{\LARGE ROS2 Integration}
+        \Large
+        \textbf{Policy Wrapper:\\}
+        The policy is just-in-time-compiled using Jax~\cite{jax2018github} to
+        perform real-time inference at 100 Hz.
+        The joint setpoints $q_{ref}$ are published to ROS topics of the control
+        stack.
+        \par
+        \Large
+        \textbf{CRISP Control Stack:\\}
+        The CRISP~\cite{pro2025crispcompliantros2} joint-space PD controller
+        translates the joint setpoints $q_{ref}$ into a 1 kHz torque control signal
+        $\tau_{control}$ that is fed into to the robot.
+        During that, the controller follows:
+        \begin{equation}
+          \begin{split}
+            \tau_{control} = {} & \mathrm{diag}(K_n w) (q_{ref} - q) \\
+                              +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q_{ref}} - \dot{q}) \\
+          \end{split}
+        \end{equation}
+        The controller can also feed into the simulation, allowing great
+        insights about simulation vs. hardware.
+        \par
+        \Large
+        \textbf{RobCo ROS interface:\\}
+        The RobCo Light Leo offers a ROS2 interface that allows controlling it
+        via ROS topics.
+
+        Internally, the final control law results in:
+        \begin{equation}
+          \tau = \tau_{gravity} + \tau_{coriolis} + \tau_{control}
+        \end{equation}
+      \end{block}
+    \end{column}
+
+    \separatorcolumn
+
+    \begin{column}{\colwidth}
+      \begin{block}{\LARGE Results}
+        \begin{figure}
+          \begin{center}
+            \includegraphics[width=32cm]{graphics/result.jpg}\\
+            \Large TCP position with deployed policy (dummy plot)
+          \end{center}
+        \end{figure}
+      \end{block}
+
+      \begin{block}{\LARGE References}
+        \nocite{*}
+        \footnotesize{\bibliographystyle{plain}\bibliography{poster}}
+      \end{block}
+    \end{column}
+
+    \separatorcolumn
+  \end{columns}
+
+  \begin{tikzpicture}[remember picture, overlay]
+    \node[rotate=45, scale=20, color=gray, opacity=0.15]
+      at (current page.center) {DRAFT};
+  \end{tikzpicture}
+
+\end{frame}
+
+\end{document}
