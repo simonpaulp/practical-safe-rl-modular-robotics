@@ -80,13 +80,131 @@ class PolicyWrapper(Node):
         self.tcp_pos: np.ndarray | None = None
         self.target_pos: np.ndarray | None = None
 
-        # This is the deployment equivalent of arm_ctrl in the training
-        # observation and MuJoCo data.ctrl in reach.py.
-        self.control: np.ndarray | None = None
+        self.control_output: np.ndarray | None = None
 
         dt = 1.0 / freq_in_hz
         self.timer = self.create_timer(dt, self.inference)
         self.get_logger().info("PolicyWrapper init done.")
+
+    def _joint_state_callback(self, msg: JointState) -> None:
+        joint_index_by_name = {name: index for index, name in enumerate(msg.name)}
+
+        if not self._verify_joints(msg, joint_index_by_name):
+            return
+
+        self.current_positions = np.array(
+            [
+                msg.position[joint_index_by_name[joint_name]]
+                for joint_name in JOINT_NAMES
+            ],
+            dtype=np.float32,
+        )
+        self.current_velocities = np.array(
+            [
+                msg.velocity[joint_index_by_name[joint_name]]
+                for joint_name in JOINT_NAMES
+            ],
+            dtype=np.float32,
+        )
+
+    def _tcp_pose_callback(self, msg: PoseStamped) -> None:
+        self.tcp_pos = np.array(
+            [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
+            dtype=np.float32,
+        )
+
+    def _target_pose_callback(self, msg: PoseStamped) -> None:
+        self.target_pos = np.array(
+            [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
+            dtype=np.float32,
+        )
+
+    def inference(self) -> None:
+        if (
+            self.current_positions is None
+            or self.current_velocities is None
+            or self.tcp_pos is None
+            or self.target_pos is None
+        ):
+            self.get_logger().info(
+                "current position, current velocity, tcp pos or target pos is None, "
+                "skipping this iteration.",
+                throttle_duration_sec=0.1,
+            )
+            return
+
+        if self.control_output is None:
+            # prevent uninitialized control output that is not current position
+            self.control_output = self.current_positions.copy()
+
+        obs = self._build_observation()
+        delta = self.policy.forward_pass(obs)
+
+        if tuple(delta.shape) != (NUM_ARM_JOINTS,):
+            raise ValueError(
+                f"Policy returned action with shape {tuple(delta.shape)}, expected "
+                f"{(NUM_ARM_JOINTS,)}."
+            )
+
+        # Mirrors the RobcoReach environment step logic:
+        # arm_ctrl = clip(arm_ctrl_prev + action * action_scale)
+        unclipped_control = self.control_output + delta * ACTION_SCALE
+        self.control_output = np.clip(
+            unclipped_control,
+            -JOINT_LIMIT_IN_RAD,
+            JOINT_LIMIT_IN_RAD,
+        ).astype(np.float32)
+
+        msg = JointState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.name = list(JOINT_NAMES)
+        msg.position = [float(value) for value in self.control_output]
+        self.action_publisher.publish(msg)
+
+        self.get_logger().info(f"Published msg={msg}", throttle_duration_sec=1.0)
+
+    def _build_observation(self) -> np.ndarray:
+        """
+        Matches observations of reach policy:
+            [0 : 6]   arm_qpos       joint positions        rad
+            [6 :12]   arm_qvel       joint velocities       rad/s
+            [12:18]   arm_ctrl       actuator pos targets   rad
+            [18:21]   tcp_pos        TCP Cartesian position m
+            [21:24]   target_pos     reach target           m
+            [24:27]   tcp_to_target  target_pos - tcp_pos   m
+        """
+        if self.current_positions is None:
+            raise RuntimeError(
+                "Cannot build observation because current_positions is None."
+            )
+
+        if self.current_velocities is None:
+            raise RuntimeError(
+                "Cannot build observation because current_velocities is None."
+            )
+
+        if self.tcp_pos is None:
+            raise RuntimeError("Cannot build observation because tcp_pos is None.")
+
+        if self.target_pos is None:
+            raise RuntimeError("Cannot build observation because target_pos is None.")
+
+        if self.control_output is None:
+            raise RuntimeError("Cannot build observation because control is None.")
+
+        tcp_to_target = self.target_pos - self.tcp_pos
+
+        return np.concatenate(
+            [
+                self.current_positions,  # 6  arm_qpos
+                self.current_velocities,  # 6  arm_qvel
+                self.control_output,  # 6  arm_ctrl
+                self.tcp_pos,  # 3  tcp_pos
+                self.target_pos,  # 3  target_pos
+                tcp_to_target,  # 3  tcp_to_target
+            ],
+            dtype=np.float32,
+        )
 
     def _verify_joints(
         self,
@@ -126,131 +244,6 @@ class PolicyWrapper(Node):
             return False
 
         return True
-
-    def _joint_state_callback(self, msg: JointState) -> None:
-        joint_index_by_name = {name: index for index, name in enumerate(msg.name)}
-
-        if not self._verify_joints(msg, joint_index_by_name):
-            return
-
-        self.current_positions = np.array(
-            [
-                msg.position[joint_index_by_name[joint_name]]
-                for joint_name in JOINT_NAMES
-            ],
-            dtype=np.float32,
-        )
-        self.current_velocities = np.array(
-            [
-                msg.velocity[joint_index_by_name[joint_name]]
-                for joint_name in JOINT_NAMES
-            ],
-            dtype=np.float32,
-        )
-
-    def _tcp_pose_callback(self, msg: PoseStamped) -> None:
-        self.tcp_pos = np.array(
-            [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
-            dtype=np.float32,
-        )
-
-    def _target_pose_callback(self, msg: PoseStamped) -> None:
-        self.target_pos = np.array(
-            [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
-            dtype=np.float32,
-        )
-
-    def _build_observation(self) -> np.ndarray:
-        """Build the 27D deployment observation.
-
-        Observation layout, 27 dims, must match _get_obs() in reach.py:
-
-            [0 : 6]   arm_qpos       joint positions        rad
-            [6 :12]   arm_qvel       joint velocities       rad/s
-            [12:18]   arm_ctrl       actuator pos targets   rad
-            [18:21]   tcp_pos        TCP Cartesian position m
-            [21:24]   target_pos     reach target           m
-            [24:27]   tcp_to_target  target_pos - tcp_pos   m
-        """
-        if self.current_positions is None:
-            raise RuntimeError(
-                "Cannot build observation because current_positions is None."
-            )
-
-        if self.current_velocities is None:
-            raise RuntimeError(
-                "Cannot build observation because current_velocities is None."
-            )
-
-        if self.tcp_pos is None:
-            raise RuntimeError("Cannot build observation because tcp_pos is None.")
-
-        if self.target_pos is None:
-            raise RuntimeError("Cannot build observation because target_pos is None.")
-
-        if self.control is None:
-            raise RuntimeError("Cannot build observation because control is None.")
-
-        tcp_to_target = self.target_pos - self.tcp_pos
-
-        return np.concatenate(
-            [
-                self.current_positions,  # 6  arm_qpos
-                self.current_velocities,  # 6  arm_qvel
-                self.control,  # 6  arm_ctrl
-                self.tcp_pos,  # 3  tcp_pos
-                self.target_pos,  # 3  target_pos
-                tcp_to_target,  # 3  tcp_to_target
-            ],
-            dtype=np.float32,
-        )
-
-    def inference(self) -> None:
-        if (
-            self.current_positions is None
-            or self.current_velocities is None
-            or self.tcp_pos is None
-            or self.target_pos is None
-        ):
-            self.get_logger().info(
-                "current position, current velocity, tcp pos or target pos is None, "
-                "skipping this iteration.",
-                throttle_duration_sec=0.1,
-            )
-            return
-
-        if self.control is None:
-            # The first deployment arm_ctrl should be a sensible position target.
-            # This is intentionally initialized only after the first target pose
-            # has been received, so the policy does not publish movement commands
-            # before a target exists.
-            self.control = self.current_positions.copy()
-
-        obs = self._build_observation()
-        delta = self.policy.forward_pass(obs)
-
-        if tuple(delta.shape) != (NUM_ARM_JOINTS,):
-            raise ValueError(
-                f"Policy returned action with shape {tuple(delta.shape)}, expected "
-                f"{(NUM_ARM_JOINTS,)}."
-            )
-
-        # Mirrors the RobcoReach environment step logic:
-        # arm_ctrl = clip(arm_ctrl_prev + action * action_scale)
-        unclipped_control = self.control + delta * ACTION_SCALE
-        self.control = np.clip(
-            unclipped_control,
-            -JOINT_LIMIT_IN_RAD,
-            JOINT_LIMIT_IN_RAD,
-        ).astype(np.float32)
-
-        msg = JointState()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.name = list(JOINT_NAMES)
-        msg.position = [float(value) for value in self.control]
-        self.action_publisher.publish(msg)
-
-        self.get_logger().info(f"Published msg={msg}", throttle_duration_sec=1.0)
 
 
 def main(args=None) -> None:
