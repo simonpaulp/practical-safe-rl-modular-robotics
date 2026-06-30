@@ -16,6 +16,7 @@ from policy_deployment.policy_loader import BraxPpoPolicy
 
 JOINT_STATE_TOPIC = "/joint_states"
 TCP_POSE_TOPIC = "/current_pose"
+TARGET_POSE_TOPIC = "/target_pose"
 ACTION_TOPIC = "/target_joint"
 
 CHECKPOINT_DIR_NAME = "RobcoReach-20260621-092633-step-000062259200"
@@ -36,16 +37,13 @@ JOINT_NAMES = (
 
 NUM_ARM_JOINTS = len(JOINT_NAMES)
 
-# This must match the target coordinates placed into the observation during
-# deployment. The policy will behave as if this is the active reach target.
-TARGET_POS_IN_M = np.array([0.35, -0.28, 0.7], dtype=np.float32)
-
 
 class PolicyWrapper(Node):
     def __init__(
         self,
         joint_state_topic: str,
         tcp_pose_topic: str,
+        target_pose_topic: str,
         action_topic: str,
         path_to_checkpoint: str | Path,
         freq_in_hz: float,
@@ -64,6 +62,12 @@ class PolicyWrapper(Node):
             self._tcp_pose_callback,
             qos_profile_sensor_data,
         )
+        self.create_subscription(
+            PoseStamped,
+            target_pose_topic,
+            self._target_pose_callback,
+            qos_profile_sensor_data,
+        )
         self.action_publisher = self.create_publisher(JointState, action_topic, 10)
 
         self.policy = BraxPpoPolicy(
@@ -74,6 +78,7 @@ class PolicyWrapper(Node):
         self.current_positions: np.ndarray | None = None
         self.current_velocities: np.ndarray | None = None
         self.tcp_pos: np.ndarray | None = None
+        self.target_pos: np.ndarray | None = None
 
         # This is the deployment equivalent of arm_ctrl in the training
         # observation and MuJoCo data.ctrl in reach.py.
@@ -149,6 +154,12 @@ class PolicyWrapper(Node):
             dtype=np.float32,
         )
 
+    def _target_pose_callback(self, msg: PoseStamped) -> None:
+        self.target_pos = np.array(
+            [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
+            dtype=np.float32,
+        )
+
     def _build_observation(self) -> np.ndarray:
         """Build the 27D deployment observation.
 
@@ -174,10 +185,13 @@ class PolicyWrapper(Node):
         if self.tcp_pos is None:
             raise RuntimeError("Cannot build observation because tcp_pos is None.")
 
+        if self.target_pos is None:
+            raise RuntimeError("Cannot build observation because target_pos is None.")
+
         if self.control is None:
             raise RuntimeError("Cannot build observation because control is None.")
 
-        tcp_to_target = TARGET_POS_IN_M - self.tcp_pos
+        tcp_to_target = self.target_pos - self.tcp_pos
 
         return np.concatenate(
             [
@@ -185,7 +199,7 @@ class PolicyWrapper(Node):
                 self.current_velocities,  # 6  arm_qvel
                 self.control,  # 6  arm_ctrl
                 self.tcp_pos,  # 3  tcp_pos
-                TARGET_POS_IN_M,  # 3  target_pos
+                self.target_pos,  # 3  target_pos
                 tcp_to_target,  # 3  tcp_to_target
             ],
             dtype=np.float32,
@@ -196,15 +210,20 @@ class PolicyWrapper(Node):
             self.current_positions is None
             or self.current_velocities is None
             or self.tcp_pos is None
+            or self.target_pos is None
         ):
             self.get_logger().info(
-                "current position, current velocity or tcp pos is None, skipping this iteration.",
+                "current position, current velocity, tcp pos or target pos is None, "
+                "skipping this iteration.",
                 throttle_duration_sec=0.1,
             )
             return
 
         if self.control is None:
             # The first deployment arm_ctrl should be a sensible position target.
+            # This is intentionally initialized only after the first target pose
+            # has been received, so the policy does not publish movement commands
+            # before a target exists.
             self.control = self.current_positions.copy()
 
         obs = self._build_observation()
@@ -243,6 +262,7 @@ def main(args=None) -> None:
     node = PolicyWrapper(
         joint_state_topic=JOINT_STATE_TOPIC,
         tcp_pose_topic=TCP_POSE_TOPIC,
+        target_pose_topic=TARGET_POSE_TOPIC,
         action_topic=ACTION_TOPIC,
         path_to_checkpoint=path_to_checkpoint,
         freq_in_hz=FREQ_IN_HZ,

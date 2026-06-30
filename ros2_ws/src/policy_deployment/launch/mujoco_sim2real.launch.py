@@ -11,6 +11,22 @@ from launch.actions import ExecuteProcess, TimerAction
 PACKAGE_NAME = "policy_deployment"
 T1_REPOSITORY_NAME = "practical-safe-rl-modular-robotics_ss26_t1"
 
+JOINT_STATE_TOPIC = "/joint_states"
+TCP_POSE_TOPIC = "/current_pose"
+TARGET_POSE_TOPIC = "/target_pose"
+ACTION_TOPIC = "/target_joint"
+
+TARGET_POSE_PUBLISH_HZ = 10.0
+TARGET_POSE_MESSAGE = (
+    "{"
+    "header: {frame_id: world}, "
+    "pose: {"
+    "position: {x: 0.35, y: -0.28, z: 0.7}, "
+    "orientation: {x: 0.0, y: 0.0, z: 0.0, w: 1.0}"
+    "}"
+    "}"
+)
+
 JOINT_NAMES = [
     "joint0_joint",
     "joint1_joint",
@@ -59,9 +75,13 @@ def generate_launch_description() -> LaunchDescription:
             "python",
             str(ros_bridge_path),
             "--state-topic",
-            "/joint_states",
+            JOINT_STATE_TOPIC,
+            "--tcp-position-topic",
+            TCP_POSE_TOPIC,
+            "--target-position-topic",
+            TARGET_POSE_TOPIC,
             "--command-topic",
-            "/target_joint",
+            ACTION_TOPIC,
             "--joint-names",
             *JOINT_NAMES,
         ],
@@ -80,6 +100,25 @@ def generate_launch_description() -> LaunchDescription:
             "actuator",
             "--xml",
             str(mujoco_xml_path),
+        ],
+        cwd=str(sim2real_robco_dir),
+        output="screen",
+    )
+
+    target_pose_publisher = ExecuteProcess(
+        cmd=[
+            "uv",
+            "run",
+            "ros2",
+            "topic",
+            "pub",
+            "--rate",
+            str(TARGET_POSE_PUBLISH_HZ),
+            "--print",
+            "0",
+            TARGET_POSE_TOPIC,
+            "geometry_msgs/msg/PoseStamped",
+            TARGET_POSE_MESSAGE,
         ],
         cwd=str(sim2real_robco_dir),
         output="screen",
@@ -104,6 +143,10 @@ def generate_launch_description() -> LaunchDescription:
             TimerAction(
                 period=1.0,
                 actions=[sim_server],
+            ),
+            TimerAction(
+                period=3.0,
+                actions=[target_pose_publisher],
             ),
             TimerAction(
                 period=4.0,
