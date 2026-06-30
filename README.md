@@ -45,40 +45,11 @@ Source the local ROS2 workspace to make all ROS packages available:
 source ros2_ws/install/setup.bash
 ```
 
-If you work inside `sim2real-robco`, activate the virtual environment with:
+If you work inside `sim2real-robco` or want to deploy a policy,
+activate the virtual environment with:
 
 ```bash
 source sim2real-robco/.venv/bin/activate
-```
-
-RL training happens in a fork of the Mujocu Playground repository. If you want
-to train a policy, clone the fork with:
-
-```bash
-cd ..
-git clone git@gitlab.lrz.de:cps-sl/student/mujoco_playground.git
-```
-
-To train the reach policy there, run:
-
-```bash
-uv run train-jax-ppo --env_name RobcoReach --impl warp
-```
-
-Note that this requires a GPU.
-
-To track training with Weights & Biases, use:
-
-```bash
-uv run train-jax-ppo --env_name RobcoReach --impl warp --use_wandb --wandb_project robco_reach
-```
-
-For further documentation, check out the fork itself.
-
-For contributing, make sure to install pre-commit hooks:
-
-```bash
-pre-commit install
 ```
 
 ## Executing program
@@ -132,6 +103,27 @@ ln -s <REPO_DIR>/converted_xacro_files/<YOUR_XACRO_FILE_NAME> \
   sim2real-robco/third_party/mujoco_playground/mujoco_playground/_src/manipulation/robco_reach/xmls/
 ```
 
+### Training a policy
+
+RL training happens in a fork of the Mujocu Playground repository that is
+tracked as a submodule of this repo.
+
+To train the reach policy there, run:
+
+```bash
+uv run train-jax-ppo --env_name RobcoReach --impl warp
+```
+
+Note that this requires a GPU.
+
+To track training with Weights & Biases, use:
+
+```bash
+uv run train-jax-ppo --env_name RobcoReach --impl warp --use_wandb --wandb_project robco_reach
+```
+
+For further documentation, check out the fork itself.
+
 ### Controlling the RobCo robot
 
 To control the RobCo robot, launch the control stack with:
@@ -163,16 +155,34 @@ ros2 launch signal_publisher publish_signal.launch.py test_type:=<TEST_TYPE>
 
 ### Deploying a policy to the RobCo robot
 
-To deploy a RL policy to the robot, copy a checkpoint folder of the policy
+To set up an RL policy to the robot, copy a checkpoint folder of the policy
 into `ros2_ws/src/policy_deployment/policy_models`.
 
-### Testing ROS stack in simulation
-To verify that the ROS stack is working correctly and policy actions do not cause robot damage, a ROS-mujoco bridge can be used to test the imported checkpoint on a single robot:
+To prepare deployment, make sure that the control stack is running and the
+robot's ROS interface is active.
 
+If this is given, a policy can be deployed to the robot with:
+
+```bash
+ros2 run policy_deployment policy_wrapper.py
 ```
-./build-and-run.sh
-source ros2_ws/install/setup.bash
+
+### Testing a deployed policy in a Model-in-the-loop environment
+
+To verify that policy deployment combined with the control stack is working
+properly a ROS-mujoco bridge can be used to test the imported checkpoint on a
+single robot:
+
+```bash
 ros2 launch policy_deployment mujoco_sim2real.launch.py
+```
+
+## Contributing
+
+For contributing, make sure to install pre-commit hooks:
+
+```bash
+pre-commit install
 ```
 
 ## Help
