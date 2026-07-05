@@ -103,7 +103,7 @@
           A conversion pipeline automatically turns RobCo xacro/URDF
           descriptions into a MuJoCo/MJX~\cite{ZakkaK-RSS-25} training setup.
           This enables highly parallelized PPO training without manual
-          model conversion.
+          model conversion.\\
         \newline
         \vspace{1cm}
         \Large
@@ -129,7 +129,7 @@
         The policy is just-in-time-compiled using JAX~\cite{jax2018github} to
         perform real-time inference at \SI{100}{\hertz}.
         The joint setpoints $q_{ref}$ are published to ROS topics of the control
-        stack.
+        stack.\\
         \newline
         \vspace{1cm}
         \Large
@@ -146,7 +146,7 @@
         \end{equation}
         with $w$ being stiffness and $K_n$ its per-joint scaling matrix.
         The controller can also feed into the simulation to validate the
-        policies functionality before deployment.
+        policies functionality before deployment. \\
         \newline
         \vspace{1cm}
         \Large
