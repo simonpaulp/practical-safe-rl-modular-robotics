@@ -19,6 +19,11 @@
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.14}
 \usepackage{anyfontsize}
+\usepackage{siunitx}
+\sisetup{
+  detect-all,
+  mode=text
+}
 
 % ====================
 % Lengths
@@ -121,11 +126,12 @@
       \begin{block}{\LARGE ROS2 Integration}
         \Large
         \textbf{Policy Wrapper:\\}
-        The policy is just-in-time-compiled using Jax~\cite{jax2018github} to
-        perform real-time inference at 100 Hz.
+        The policy is just-in-time-compiled using JAX~\cite{jax2018github} to
+        perform real-time inference at \SI{100}{\hertz}.
         The joint setpoints $q_{ref}$ are published to ROS topics of the control
-        stack.
-        \par
+        stack.\\
+        \newline
+        \vspace{1cm}
         \Large
         \textbf{CRISP Control Stack:\\}
         The CRISP~\cite{pro2025crispcompliantros2} joint-space PD controller
@@ -135,20 +141,21 @@
         \begin{equation}
           \begin{split}
             \tau_{control} = {} & \mathrm{diag}(K_n w) (q_{ref} - q) \\
-                              +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q_{ref}} - \dot{q}) \\
+                              +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q_{ref}} - \dot{q}),
           \end{split}
         \end{equation}
-        The controller can also feed into the simulation, allowing great
-        insights about simulation vs. hardware.
-        \par
+        with $w$ being stiffness and $K_n$ its per-joint scaling matrix.
+        The controller can also feed into the simulation to validate the
+        policies functionality before deployment.\\
+        \newline
+        \vspace{1cm}
         \Large
         \textbf{RobCo ROS interface:\\}
-        The RobCo Light Leo offers a ROS2 interface that allows controlling it
-        via ROS topics.
-
-        Internally, the final control law results in:
+        The RobCo offers a ROS2 interface that allows controlling it via ROS
+        topics.
+        The control law is defined as
         \begin{equation}
-          \tau = \tau_{gravity} + \tau_{coriolis} + \tau_{control}
+          \tau = \tau_{gravity} + \tau_{coriolis} + \tau_{control}.
         \end{equation}
       \end{block}
     \end{column}
