@@ -2,9 +2,9 @@
     node distance = 3.6cm,
     box/.style = {draw, rounded corners, minimum width=2.7cm, minimum height=1.2cm, align=center, fill=white},
     arr/.style = {-{Latex[length=2mm]}, thick},
-    lbl/.style = {midway, above, font=\scriptsize, align=center},
-    lbl below/.style = {midway, below, font=\scriptsize, align=center},
-    toplbl/.style = {font=\scriptsize, align=center, anchor=south}
+    lbl/.style = {midway, above, font=\small, align=center},
+    lbl below/.style = {midway, below, font=\small, align=center},
+    toplbl/.style = {font=\small, align=center, anchor=south}
 ]
 
 % Nodes
@@ -16,7 +16,7 @@
 % ROS2 background box
 \begin{scope}[on background layer]
 \node[fill=lightorange, draw=tumorange, rounded corners, inner sep=0.4cm,
-      fit=(policy)(crisp), label={[font=\scriptsize, tumorange]below:ROS2 nodes}] (ros2box) {};
+      fit=(policy)(crisp), label={[font=\footnotesize, tumorange]below:ROS2 nodes}] (ros2box) {};
 \end{scope}
 
 % Main arrows
@@ -36,9 +36,9 @@
 
 % Mujoco <-> CRISP (Horizontal then Vertical - 1 Turn)
 % \draw[arr, draw=tumgray] (mIn) -| (cIn);
-\draw[arr, {Latex[length=2mm]}-{Latex[length=2mm]}, draw=tumgray] (mIn) -| (cIn);
+\draw[arr, {Latex[length=2mm]}-{Latex[length=2mm]}] (mIn) -| (cIn);
 
 % Annotation tightly below the lower horizontal section
-\node[font=\scriptsize, color=tumgray, anchor=north, yshift=2pt] at ($(mIn)!0.5!(cIn |- mIn)$) {optional Model-in-the-loop control};
+\node[font=\footnotesize, anchor=north, yshift=2pt] at ($(mIn)!0.5!(cIn |- mIn)$) {optional Model-in-the-loop control};
 
 \end{tikzpicture}
