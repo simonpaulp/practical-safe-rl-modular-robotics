@@ -31,14 +31,13 @@
 \draw[arr] ($(robco.west)+(0,-0.25)$) -- ($(crisp.east)+(0,-0.25)$) node[lbl below] {$q$, $x_{tcp}$};
 
 % Optional model-in-the-loop arrows (Mujoco <-> CRISP)
-\coordinate (mIn)  at ([yshift=-1.5cm]mujoco.north east);
-\coordinate (cIn)  at ([xshift=-0.2cm]crisp.north);
+\coordinate (mIn)  at ([yshift=-1cm]mujoco.north east);
+\coordinate (mOut)  at ([yshift=-1.5cm]mujoco.north east);
+\coordinate (cIn)  at ([xshift=-0.25cm]crisp.north);
+\coordinate (cOut)  at ([xshift=0.25cm]crisp.north);
 
-% Mujoco <-> CRISP (Horizontal then Vertical - 1 Turn)
-% \draw[arr, draw=tumgray] (mIn) -| (cIn);
-\draw[arr, {Latex[length=2mm]}-{Latex[length=2mm]}] (mIn) -| (cIn);
-
-% Annotation tightly below the lower horizontal section
-\node[font=\footnotesize, anchor=north, yshift=2pt] at ($(mIn)!0.5!(cIn |- mIn)$) {optional Model-in-the-loop control};
-
+\draw[arr, tumgray!70!black] (cOut) |- (mIn);
+\node[font=\small, align=center, above, text=tumgray!60!black] at (policy.north |- mIn) {$\tau_{control}$};
+\draw[arr, tumgray!70!black] (mOut) -| (cIn);
+\node[font=\small, align=center, below, text=tumgray!60!black] at (policy.north |- mOut) {$q, x_{tcp}$ \footnotesize\textit{(sim)}};
 \end{tikzpicture}
