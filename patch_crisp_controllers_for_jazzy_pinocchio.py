@@ -5,8 +5,57 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-
+LINK_PATCH_MARKER = "CRISP_LOCAL_JAZZY_PINOCCHIO_LINK_PATCH"
 PATCH_MARKER = "CRISP_LOCAL_JAZZY_PINOCCHIO_PATCH"
+
+
+CMAKE_LINK_PATCH_BLOCK = """
+# CRISP_LOCAL_JAZZY_PINOCCHIO_LINK_PATCH
+#
+# ament_target_dependencies(... pinocchio ...) is not sufficient here on this
+# Jazzy/Pinocchio setup: libcrisp_controllers.so can still end up with unresolved
+# Pinocchio URDF parser symbols at runtime. Link Pinocchio explicitly so the
+# generated shared library records the required libpinocchio dependency.
+if(TARGET pinocchio::pinocchio)
+  target_link_libraries(${PROJECT_NAME}
+    PUBLIC
+      pinocchio::pinocchio
+  )
+elseif(TARGET pinocchio)
+  target_link_libraries(${PROJECT_NAME}
+    PUBLIC
+      pinocchio
+  )
+elseif(DEFINED pinocchio_LIBRARIES AND NOT "${pinocchio_LIBRARIES}" STREQUAL "")
+  target_link_libraries(${PROJECT_NAME}
+    PUBLIC
+      ${pinocchio_LIBRARIES}
+  )
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(PINOCCHIO REQUIRED pinocchio)
+
+  target_include_directories(${PROJECT_NAME}
+    SYSTEM PUBLIC
+      ${PINOCCHIO_INCLUDE_DIRS}
+  )
+
+  target_link_directories(${PROJECT_NAME}
+    PUBLIC
+      ${PINOCCHIO_LIBRARY_DIRS}
+  )
+
+  target_link_libraries(${PROJECT_NAME}
+    PUBLIC
+      ${PINOCCHIO_LIBRARIES}
+  )
+
+  target_compile_options(${PROJECT_NAME}
+    PUBLIC
+      ${PINOCCHIO_CFLAGS_OTHER}
+  )
+endif()
+"""
 
 CMAKE_INCLUDE_BLOCK = """target_include_directories(${PROJECT_NAME}
     PUBLIC
@@ -80,7 +129,6 @@ def source_uses_deprecated_pinocchio_headers(source_files: list[Path]) -> bool:
 
     return False
 
-
 def patch_cmake(package_dir: Path, source_files: list[Path]) -> bool:
     cmake_file = package_dir / "CMakeLists.txt"
 
@@ -88,35 +136,48 @@ def patch_cmake(package_dir: Path, source_files: list[Path]) -> bool:
         raise FileNotFoundError(f"Could not find CMakeLists.txt at: {cmake_file}")
 
     text = cmake_file.read_text()
-
-    if PATCH_MARKER in text:
-        return False
+    original_text = text
 
     needs_deprecated_pinocchio_include_dir = source_uses_deprecated_pinocchio_headers(source_files)
     needs_pch_disable = 'option(USE_PRECOMPILED_HEADERS "Use precompiled headers" ON)' in text
 
-    if not needs_deprecated_pinocchio_include_dir and not needs_pch_disable:
-        print("CMake patch not required.")
-        return False
+    if PATCH_MARKER not in text:
+        text = text.replace(
+            'option(USE_PRECOMPILED_HEADERS "Use precompiled headers" ON)',
+            'option(USE_PRECOMPILED_HEADERS "Use precompiled headers" OFF)',
+        )
 
-    text = text.replace(
-        'option(USE_PRECOMPILED_HEADERS "Use precompiled headers" ON)',
-        'option(USE_PRECOMPILED_HEADERS "Use precompiled headers" OFF)',
-    )
+        if needs_deprecated_pinocchio_include_dir:
+            if CMAKE_INCLUDE_BLOCK not in text:
+                raise RuntimeError(
+                    "CRISP still appears to use deprecated Pinocchio headers, "
+                    "but the expected target_include_directories block was not found."
+                )
 
-    if needs_deprecated_pinocchio_include_dir:
-        if CMAKE_INCLUDE_BLOCK not in text:
+            text = text.replace(
+                CMAKE_INCLUDE_BLOCK,
+                CMAKE_INCLUDE_BLOCK + CMAKE_PATCH_BLOCK,
+            )
+
+        text = text.replace(PCH_BLOCK_BEFORE, PCH_BLOCK_AFTER)
+
+    if LINK_PATCH_MARKER not in text:
+        link_anchor = """target_link_libraries(${PROJECT_NAME}
+  PRIVATE
+    project_compile_options
+)
+"""
+
+        if link_anchor not in text:
             raise RuntimeError(
-                "CRISP still appears to use deprecated Pinocchio headers, "
-                "but the expected target_include_directories block was not found."
+                "Could not find expected project_compile_options target_link_libraries "
+                "block for inserting explicit Pinocchio link patch."
             )
 
         text = text.replace(
-            CMAKE_INCLUDE_BLOCK,
-            CMAKE_INCLUDE_BLOCK + CMAKE_PATCH_BLOCK,
+            link_anchor,
+            link_anchor + CMAKE_LINK_PATCH_BLOCK,
         )
-
-    text = text.replace(PCH_BLOCK_BEFORE, PCH_BLOCK_AFTER)
 
     changed = write_text_if_changed(cmake_file, text)
 
