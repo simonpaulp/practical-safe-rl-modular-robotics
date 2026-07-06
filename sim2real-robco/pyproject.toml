@@ -16,6 +16,7 @@ dependencies = [
     "trimesh>=4.11.5",
     "pycollada>=0.9.3",
     "matplotlib>=3.11.0",
+    "rosbags>=0.11.3",
 ]
 
 # Use submodule for playground fork due to custom robot env
