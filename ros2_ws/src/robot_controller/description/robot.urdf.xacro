@@ -30,6 +30,14 @@ For more information, please consult the documentation at https://docs.robco.de.
 	<xacro:robco_module_0300 name="joint5" next="tool" />
 	<xacro:robco_module_1002 name="tool" />
 
+	<!-- additional tcp placeholder element for correct TCP position -->
+	<link name="tcp"/>
+	<joint name="tool_to_tcp" type="fixed">
+	<origin xyz="0 0 0.178" rpy="0 0 0"/>
+	<parent link="tool"/>
+	<child link="tcp"/>
+	</joint>
+
 	<!-- ros2_control setup for joints defined above -->
 	<ros2_control name="RobcoRobot" type="system">
 		<hardware>
