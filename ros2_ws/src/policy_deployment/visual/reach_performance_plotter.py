@@ -6,6 +6,8 @@ import rosbag2_py
 from rosidl_runtime_py.utilities import get_message
 from rclpy.serialization import deserialize_message
 
+FONTSIZE = 20
+
 
 class ReachPerformancePlotter:
     """A class to evaluate and visualize the performance of a reach policy from
@@ -23,27 +25,22 @@ class ReachPerformancePlotter:
         timestamps, tcp_positions = self._extract_tcp_pose_over_time()
         l2_distances = self._calculate_l2_distance(tcp_positions)
 
-        plt.figure(figsize=(10, 6))
-        plt.plot(
+        fig, ax = plt.subplots(figsize=(10, 6))
+        ax.plot(
             timestamps,
             l2_distances,
-            label="Current to Target Distance",
-            color="blue",
+            label="hardware",
             linewidth=2,
         )
-        plt.axhline(
-            y=0.0, color="r", linestyle="--", alpha=0.5, label="Target reached (0.0m)"
-        )
+        ax.set_title(title, fontsize=FONTSIZE)
+        ax.set_xlabel("t [s]", fontsize=FONTSIZE)
+        ax.set_ylabel("distance [m]", fontsize=FONTSIZE)
+        ax.tick_params(axis="both", labelsize=FONTSIZE)
+        ax.grid(True, linestyle="--", alpha=0.6)
+        ax.legend(fontsize=FONTSIZE)
 
-        plt.title(title)
-        plt.xlabel("Time (seconds from start)")
-        plt.ylabel("Euclidean Distance (meters)")
-        plt.grid(True, linestyle="--", alpha=0.6)
-        plt.legend()
-
-        # Save output
-        plt.savefig(output_path, dpi=300, bbox_inches="tight")
-        plt.close()
+        fig.savefig(output_path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
         print(f"saved plot to {output_path}")
 
     def _extract_tcp_pose_over_time(self) -> tuple[np.ndarray, np.ndarray]:
