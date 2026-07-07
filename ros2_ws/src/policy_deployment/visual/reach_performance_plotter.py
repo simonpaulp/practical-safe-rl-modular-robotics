@@ -6,6 +6,8 @@ from rosidl_runtime_py.utilities import get_message
 from rclpy.serialization import deserialize_message
 
 FONTSIZE = 20
+Z_MOVEMENT_EPSILON = 1e-3
+LEAD_TIME_S = 0.1
 
 
 class ReachSimVsRealComparisonPlotter:
@@ -26,6 +28,12 @@ class ReachSimVsRealComparisonPlotter:
         fig, ax = plt.subplots(figsize=(10, 6))
         for path, label in self._bagfiles:
             timestamps, tcp_positions = self._extract_tcp_pose_over_time(path)
+            if timestamps.size == 0:
+                print(f"warning: no data extracted for '{label}' ({path}), skipping")
+                continue
+            timestamps, tcp_positions = self._crop_to_functional_start(
+                timestamps, tcp_positions
+            )
             l2_distances = self._calculate_l2_distance(tcp_positions)
             ax.plot(
                 timestamps,
@@ -33,6 +41,7 @@ class ReachSimVsRealComparisonPlotter:
                 label=label,
                 linewidth=2,
             )
+        ax.set_xlim(0, 3)
         ax.set_title(title, fontsize=FONTSIZE)
         ax.set_xlabel("t [s]", fontsize=FONTSIZE)
         ax.set_ylabel("distance [m]", fontsize=FONTSIZE)
@@ -74,7 +83,7 @@ class ReachSimVsRealComparisonPlotter:
             if topic == self._topic_name:
                 msg = deserialize_message(data, msg_type)
 
-                # Extract time from header if available, fallback to storage timestamp t
+                # extract time from header if available, fallback to storage timestamp t
                 if hasattr(msg, "header"):
                     msg_time = msg.header.stamp.sec + (msg.header.stamp.nanosec * 1e-9)
                 else:
@@ -93,6 +102,50 @@ class ReachSimVsRealComparisonPlotter:
         np_timestamps -= np_timestamps[0]
 
         return np_timestamps, np.array(positions)
+
+    def _find_functional_start_index(
+        self,
+        timestamps: np.ndarray,
+        positions: np.ndarray,
+        eps: float = Z_MOVEMENT_EPSILON,
+    ) -> int:
+        """Return the index of the first sample where the z coordinate has
+        moved by more than eps relative to the first recorded sample.
+
+        Raises ValueError if the z coordinate never moves beyond eps.
+        """
+        reference_z = positions[0, 2]
+        z = positions[:, 2]
+        moved = np.abs(z - reference_z) > eps
+        moved_indices = np.flatnonzero(moved)
+        if moved_indices.size == 0:
+            raise ValueError(
+                "z coordinate never deviates by more than eps; "
+                "cannot determine functional start"
+            )
+        return int(moved_indices[0])
+
+    def _crop_to_functional_start(
+        self,
+        timestamps: np.ndarray,
+        positions: np.ndarray,
+        eps: float = Z_MOVEMENT_EPSILON,
+        lead_time: float = LEAD_TIME_S,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Crop the data so it starts `lead_time` seconds before the
+        functional start (first z movement beyond eps). The crop point
+        becomes t=0; the functional start then appears at t=lead_time.
+        """
+        start_index = self._find_functional_start_index(timestamps, positions, eps)
+        start_time = timestamps[start_index]
+        crop_time = start_time - lead_time
+
+        crop_index = int(np.searchsorted(timestamps, crop_time, side="left"))
+        crop_index = max(crop_index, 0)
+
+        cropped_timestamps = timestamps[crop_index:] - timestamps[crop_index]
+        cropped_positions = positions[crop_index:]
+        return cropped_timestamps, cropped_positions
 
     def _calculate_l2_distance(self, pose_over_time: np.ndarray) -> np.ndarray:
         return np.linalg.norm(pose_over_time - self._target_tcp_pose, axis=1)
