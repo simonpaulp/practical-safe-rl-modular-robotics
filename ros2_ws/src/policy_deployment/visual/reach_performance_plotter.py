@@ -58,10 +58,8 @@ class ReachSimVsRealComparisonPlotter:
             )
         ax.set_xlim(0, 3)
 
-        # Format axes strings as raw LaTeX blocks
         ax.set_xlabel(r"$t$ [s]", fontsize=FONTSIZE)
-        ax.set_ylabel(r"distance [m]", fontsize=FONTSIZE)
-
+        ax.set_ylabel(r"distance [m]", fontsize=FONTSIZE, labelpad=20)
         ax.tick_params(axis="both", labelsize=FONTSIZE)
         ax.grid(True, linestyle="--", alpha=0.6)
         ax.legend(fontsize=FONTSIZE)
