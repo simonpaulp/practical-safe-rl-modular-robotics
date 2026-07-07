@@ -14,6 +14,7 @@
 \usecolortheme{gemini}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{caption}
 \usepackage{tikz}
 \usetikzlibrary{positioning,fit,backgrounds,arrows.meta, calc}
 \usepackage{pgfplots}
@@ -164,11 +165,11 @@
 
     \begin{column}{\colwidth}
       \begin{block}{\LARGE Results}
-        \begin{figure}
-          \begin{center}
-            \includegraphics[width=30cm]{graphics/tcp_to_target.pdf}\\
-            \Large TCP-to-target distance with reach policy
-          \end{center}
+        \begin{figure}[h]
+          \centering
+          \includegraphics[width=33cm]{graphics/tcp_to_target.pdf}
+          \captionsetup{labelformat=empty}
+          \caption{\Large TCP-to-target distance with reach policy}
         \end{figure}
       \end{block}
 
