@@ -1,7 +1,10 @@
-from reach_performance_plotter import ReachPerformancePlotter
+from reach_performance_plotter import ReachSimVsRealComparisonPlotter
 
-PATH_TO_BAGFILE = "../../../bags/policy_test_run_3/policy_test_run_3_0.mcap"
+BAGFILES = [
+    ("../../../bags/policy_run_4/policy_run_4_0.mcap", "robot"),
+    ("../../../bags/policy_sim_test_run_1/policy_sim_test_run_1_0.mcap", "sim"),
+]
 TARGET_TCP_POS = [0.35, -0.28, 0.7]
 
-plotter = ReachPerformancePlotter(PATH_TO_BAGFILE, TARGET_TCP_POS)
+plotter = ReachSimVsRealComparisonPlotter(BAGFILES, TARGET_TCP_POS)
 plotter.visualize("TCP to target distance", "tcp_to_target.pdf")
