@@ -43,7 +43,7 @@
 % Title
 % ====================
 
-\title{Train and deploy fast: A full Sim-To-Real pipeline for a RobCo robot}
+\title{Train and deploy fast: A full Sim-to-Real pipeline for a RobCo robot}
 
 \author{Veit Gemmer \and Loukas Kordos \and Simon Pietsch}
 
@@ -126,7 +126,7 @@
     \begin{column}{\colwidth}
       \begin{block}{\LARGE ROS2 Integration}
         \Large
-        \textbf{Policy Wrapper:\\}
+        \textbf{Policy wrapper:\\}
         The policy is just-in-time-compiled using JAX~\cite{jax2018github} to
         perform real-time inference at \SI{100}{\hertz}.
         The joint setpoints $q_{ref}$ are published to ROS topics of the control
@@ -134,7 +134,7 @@
         \newline
         \vspace{1cm}
         \Large
-        \textbf{CRISP Control Stack:\\}
+        \textbf{CRISP control stack:\\}
         The CRISP~\cite{pro2025crispcompliantros2} joint-space PD controller
         translates the joint setpoints $q_{ref}$ into a 1 kHz torque control signal
         $\tau_{control}$ that is fed into to the robot.
