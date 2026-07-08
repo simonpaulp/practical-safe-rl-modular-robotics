@@ -14,11 +14,17 @@
 \usecolortheme{gemini}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{caption}
 \usepackage{tikz}
 \usetikzlibrary{positioning,fit,backgrounds,arrows.meta, calc}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.14}
 \usepackage{anyfontsize}
+\usepackage{siunitx}
+\sisetup{
+  detect-all,
+  mode=text
+}
 
 % ====================
 % Lengths
@@ -37,7 +43,7 @@
 % Title
 % ====================
 
-\title{From Simulation To Hardware: Deploying policies onto a RobCo robot}
+\title{Train and deploy fast: A full Sim-to-Real pipeline for a RobCo robot}
 
 \author{Veit Gemmer \and Loukas Kordos \and Simon Pietsch}
 
@@ -49,8 +55,8 @@
 % ====================
 
 \footercontent{
-  \today \hfill
-  Safe Reinforcement Learning for Modular Robots: SS26, Group 2\hfill
+  13th July 2026 \hfill
+  Safe Reinforcement Learning for Modular Robots\hfill
   Supervisor: Marlon M\"uller}
 % (can be left out to remove footer)
 
@@ -96,18 +102,20 @@
         \Large
         \textbf{RobCo to MJX pipeline:\\}
           A conversion pipeline automatically turns RobCo xacro/URDF
-          descriptions into a MuJoCo/MJX~\cite{zakka2025mujoco} training setup.
-          This enables enables highly parallelized PPO training without manual
+          descriptions into a MuJoCo/MJX~\cite{ZakkaK-RSS-25} training setup.
+          This enables highly parallelized PPO training without manual
           model conversion.\\
-        \par
+        \newline
+        \vspace{1cm}
         \Large
         \textbf{Training reach policy:\\}
         For demonstration, a reach policy is trained.
-        The reward incentivises a low TCP-to-target distance in $\mathbb{R}^{3}$,
-        penalized by action and joint velocity magnitude:
+        The reward
         \begin{equation}
           r = w_d\left(1-\tanh(k\,\|x_{tcp}-x_{desired}\|_2)\right) - w_a\|a\|_2^2 - w_v\|\dot{q}\|_2^2
         \end{equation}
+        incentivises a low TCP-to-target distance in $\mathbb{R}^{3}$,
+        penalized by the magnitude of action $a$ and joint velocity $\dot{q}$.
         Domain randomization, noise injection, and zero-gravity training aim to
         reduce the gap to hardware.
       \end{block}
@@ -118,14 +126,15 @@
     \begin{column}{\colwidth}
       \begin{block}{\LARGE ROS2 Integration}
         \Large
-        \textbf{Policy Wrapper:\\}
-        The policy is just-in-time-compiled using Jax~\cite{jax2018github} to
-        perform real-time inference at 100 Hz.
+        \textbf{Policy wrapper:\\}
+        The policy is just-in-time-compiled using JAX~\cite{jax2018github} to
+        perform real-time inference at \SI{100}{\hertz}.
         The joint setpoints $q_{ref}$ are published to ROS topics of the control
-        stack.
-        \par
+        stack.\\
+        \newline
+        \vspace{1cm}
         \Large
-        \textbf{CRISP Control Stack:\\}
+        \textbf{CRISP control stack:\\}
         The CRISP~\cite{pro2025crispcompliantros2} joint-space PD controller
         translates the joint setpoints $q_{ref}$ into a 1 kHz torque control signal
         $\tau_{control}$ that is fed into to the robot.
@@ -133,20 +142,21 @@
         \begin{equation}
           \begin{split}
             \tau_{control} = {} & \mathrm{diag}(K_n w) (q_{ref} - q) \\
-                              +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q_{ref}} - \dot{q}) \\
+                              +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q_{ref}} - \dot{q}),
           \end{split}
         \end{equation}
-        The controller can also feed into the simulation, allowing great
-        insights about simulation vs. hardware.
-        \par
+        with $w$ being stiffness and $K_n$ its per-joint scaling matrix.
+        The controller can also feed into the simulation to validate the
+        policies functionality before deployment. \\
+        \newline
+        \vspace{1cm}
         \Large
         \textbf{RobCo ROS interface:\\}
-        The RobCo Light Leo offers a ROS2 interface that allows controlling it
-        via ROS topics.
-
-        Internally, the final control law results in:
+        The RobCo offers a ROS2 interface that allows controlling it via ROS
+        topics.
+        The control law is defined as
         \begin{equation}
-          \tau = \tau_{gravity} + \tau_{coriolis} + \tau_{control}
+          \tau = \tau_{gravity} + \tau_{coriolis} + \tau_{control}.
         \end{equation}
       \end{block}
     \end{column}
@@ -155,11 +165,11 @@
 
     \begin{column}{\colwidth}
       \begin{block}{\LARGE Results}
-        \begin{figure}
-          \begin{center}
-            \includegraphics[width=32cm]{graphics/result.jpg}\\
-            \Large TCP position with deployed policy (dummy plot)
-          \end{center}
+        \begin{figure}[h]
+          \centering
+          \includegraphics[width=31cm]{graphics/tcp_to_target.pdf}
+          \captionsetup{labelformat=empty}
+          \caption{\Large TCP-to-target distance with reach policy}
         \end{figure}
       \end{block}
 
@@ -171,12 +181,6 @@
 
     \separatorcolumn
   \end{columns}
-
-  \begin{tikzpicture}[remember picture, overlay]
-    \node[rotate=45, scale=20, color=gray, opacity=0.15]
-      at (current page.center) {DRAFT};
-  \end{tikzpicture}
-
 \end{frame}
 
 \end{document}
