@@ -3,12 +3,14 @@ import matplotlib.pyplot as plt
 from rosbags.rosbag2 import Reader
 from rosbags.typesys import Stores, get_typestore
 from matplotlib.ticker import MaxNLocator
+import numpy as np
 
 plt.rcParams.update(
     {
         "text.usetex": True,
         "font.family": "serif",
         "font.serif": ["Computer Modern Roman"],
+        "font.size": 24,
     }
 )
 
@@ -107,6 +109,8 @@ def main():
     fig = plt.figure(figsize=(10, 8), dpi=300)
     ax = fig.add_subplot(111, projection="3d")
     ax.set_zlim(0, 1.61)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(-1, 0)
     data_plotted = False
     # Track distinct line colors automatically
     for folder in selected_bags:
@@ -125,16 +129,23 @@ def main():
     plot_target_position(ax, target)
 
     # Formatting
-    ax.set_xlabel(r"$x$ [m]")
-    ax.set_ylabel(r"$y$ [m]")
-    ax.set_zlabel(r"$z$ [m]")
-    ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
-    ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
-    ax.zaxis.set_major_locator(MaxNLocator(nbins=5))
-    ax.legend()
+    ax.set_xlabel(r"$x$ [m]", labelpad=12)
+    ax.set_ylabel(r"$y$ [m]", labelpad=12)
+    ax.set_zlabel(r"$z$ [m]", labelpad=20)
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=2))
+    ax.set_yticks([-0.5])
+    ax.zaxis.set_major_locator(MaxNLocator(nbins=4))
+    ax.legend(loc="upper left", bbox_to_anchor=(-0.2, 1))
     ax.grid(True)
-    ax.view_init(elev=6.56, azim=-18.91, roll=0)
-    plt.savefig("out.pdf")
+    ax.view_init(elev=5, azim=-18, roll=0)
+
+    # Real-world proportioned box: no axis is stretched relative to another
+    x_range = np.subtract(*ax.get_xlim3d()[::-1])
+    y_range = np.subtract(*ax.get_ylim3d()[::-1])
+    z_range = np.subtract(*ax.get_zlim3d()[::-1])
+    ax.set_box_aspect((x_range, y_range, z_range))
+
+    plt.savefig("out.pdf", bbox_inches="tight", pad_inches=0.35)
     plt.show()
 
 
