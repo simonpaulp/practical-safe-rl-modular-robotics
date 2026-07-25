@@ -20,21 +20,23 @@ mpl.rcParams.update(
 
 
 class ReachSimVsRealEvaluator:
-    """A class to visualize the difference between several reach policy runs
-    that are recorded in ROS bags using LaTeX font formatting."""
+    """A class to visualize the difference between a simulated and a real
+    reach policy run, recorded in ROS bags, using LaTeX font formatting."""
 
     def __init__(
         self,
-        bagfiles: list[tuple[str, str]],
+        robot_bag_filepath: tuple[str, str],
+        sim_bag_filepath: tuple[str, str],
         target_tcp_pose: list[float],
         velocity_smoothing_window_ms: float = 250.0,
     ) -> None:
-        for path, _ in bagfiles:
+        for path, _ in (robot_bag_filepath, sim_bag_filepath):
             if not os.path.exists(path):
                 raise FileNotFoundError(f"Bag file not found at {path}")
         if velocity_smoothing_window_ms < 0:
             raise ValueError("velocity_smoothing_window_ms must be >= 0")
-        self._bagfiles = bagfiles
+        self._robot_bag_filepath = robot_bag_filepath
+        self._sim_bag_filepath = sim_bag_filepath
         self._target_tcp_pose = np.array(target_tcp_pose[:3])
         self._topic_name = "/current_pose"
         self._velocity_smoothing_window_ms = velocity_smoothing_window_ms
@@ -42,7 +44,7 @@ class ReachSimVsRealEvaluator:
     def evaluate(self, output_path: str) -> None:
         fig, (ax_dist, ax_vel) = plt.subplots(2, 1, figsize=(10, 10), sharex=True)
 
-        for path, label in self._bagfiles:
+        for path, label in (self._robot_bag_filepath, self._sim_bag_filepath):
             timestamps, tcp_positions = self._extract_tcp_pose_over_time(path)
             if timestamps.size == 0:
                 print(f"warning: no data extracted for '{label}' ({path}), skipping")
