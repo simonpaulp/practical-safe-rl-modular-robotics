@@ -1,4 +1,4 @@
-from reach_performance_plotter import ReachSimVsRealComparisonPlotter
+from reach_performance_plotter import ReachSimVsRealEvaluator
 
 BAGFILES = [
     ("../../../bags/policy_run_4/policy_run_4_0.mcap", "RobCo"),
@@ -6,5 +6,5 @@ BAGFILES = [
 ]
 TARGET_TCP_POS = [0.35, -0.28, 0.7]
 
-plotter = ReachSimVsRealComparisonPlotter(BAGFILES, TARGET_TCP_POS)
-plotter.visualize("tcp_to_target.pdf")
+plotter = ReachSimVsRealEvaluator(BAGFILES, TARGET_TCP_POS)
+plotter.evaluate("tcp_to_target.pdf")
