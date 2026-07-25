@@ -4,6 +4,14 @@ from rosbags.rosbag2 import Reader
 from rosbags.typesys import Stores, get_typestore
 from matplotlib.ticker import MaxNLocator
 
+plt.rcParams.update(
+    {
+        "text.usetex": True,
+        "font.family": "serif",
+        "font.serif": ["Computer Modern Roman"],
+    }
+)
+
 
 def extract_tcp_positions(bag_path):
     x_coords, y_coords, z_coords = [], [], []
@@ -81,7 +89,9 @@ def prompt_target_position():
 def plot_target_position(ax, target):
     x, y, z = target
     # Standing dot at the target position
-    ax.scatter([x], [y], [z], color="red", marker="o", s=50, label="x_target")
+    ax.scatter(
+        [x], [y], [z], color="red", marker="o", s=50, label=r"$x_{\mathrm{target}}$"
+    )
     # Thin dotted line dropping straight down to the x,y plane at z=0
     ax.plot([x, x], [y, y], [0, z], linestyle=":", linewidth=1, color="red")
 
@@ -94,7 +104,7 @@ def main():
     target = prompt_target_position()
 
     # Setup the single 3D plot for comparison
-    fig = plt.figure(figsize=(10, 8))
+    fig = plt.figure(figsize=(10, 8), dpi=300)
     ax = fig.add_subplot(111, projection="3d")
     ax.set_zlim(0, 1.61)
     data_plotted = False
@@ -115,16 +125,16 @@ def main():
     plot_target_position(ax, target)
 
     # Formatting
-    ax.set_xlabel("x [m]")
-    ax.set_ylabel("y [m]")
-    ax.set_zlabel("z [m]")
+    ax.set_xlabel(r"$x$ [m]")
+    ax.set_ylabel(r"$y$ [m]")
+    ax.set_zlabel(r"$z$ [m]")
     ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
     ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
     ax.zaxis.set_major_locator(MaxNLocator(nbins=5))
     ax.legend()
     ax.grid(True)
     ax.view_init(elev=6.56, azim=-18.91, roll=0)
-    plt.savefig("out.png")
+    plt.savefig("out.pdf")
     plt.show()
 
 
