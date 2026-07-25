@@ -101,7 +101,7 @@ class ReachSimVsRealEvaluator:
         ax_dist.set_xlim(0, common_end_time)
 
         ax_dist.set_xlabel(r"$t$ [s]")
-        ax_dist.set_ylabel(r"distance [m]")
+        ax_dist.set_ylabel(r"distance [m]", labelpad=15)
         ax_dist.tick_params(axis="both")
         ax_dist.grid(True, linestyle="--", alpha=0.6)
         ax_dist.legend()
