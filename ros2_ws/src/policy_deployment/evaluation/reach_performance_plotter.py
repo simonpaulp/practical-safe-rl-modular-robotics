@@ -30,21 +30,17 @@ class ReachSimVsRealEvaluator:
         sim_bagfile: tuple[str, str],
         real_bagfile: tuple[str, str],
         target_tcp_pose: list[float],
-        velocity_smoothing_window_ms: float = 250.0,
     ) -> None:
         for path, _ in (sim_bagfile, real_bagfile):
             if not os.path.exists(path):
                 raise FileNotFoundError(f"Bag file not found at {path}")
-        if velocity_smoothing_window_ms < 0:
-            raise ValueError("velocity_smoothing_window_ms must be >= 0")
         self._sim_bagfile = sim_bagfile
         self._real_bagfile = real_bagfile
         self._target_tcp_pose = np.array(target_tcp_pose[:3])
         self._topic_name = "/current_pose"
-        self._velocity_smoothing_window_ms = velocity_smoothing_window_ms
 
     def evaluate(self, output_path: str) -> None:
-        fig, (ax_dist, ax_vel) = plt.subplots(2, 1, figsize=(10, 10), sharex=True)
+        fig, ax_dist = plt.subplots(1, 1, figsize=(10, 5))
 
         # First pass: crop each bag to its own functional start, and find its
         # own functional end (used for the per-bag "time to goal" metric).
@@ -95,14 +91,6 @@ class ReachSimVsRealEvaluator:
                 window_timestamps, l2_distances, label=data["label"], linewidth=2
             )
 
-            vel_timestamps, velocities = self._calculate_velocity(
-                window_timestamps, window_positions
-            )
-            velocities = self._smooth(
-                velocities, vel_timestamps, self._velocity_smoothing_window_ms
-            )
-            ax_vel.plot(vel_timestamps, velocities, label=data["label"], linewidth=2)
-
             results[role] = {
                 "label": data["label"],
                 "timestamps": window_timestamps,
@@ -112,18 +100,11 @@ class ReachSimVsRealEvaluator:
 
         ax_dist.set_xlim(0, common_end_time)
 
+        ax_dist.set_xlabel(r"$t$ [s]")
         ax_dist.set_ylabel(r"distance [m]")
         ax_dist.tick_params(axis="both")
         ax_dist.grid(True, linestyle="--", alpha=0.6)
         ax_dist.legend()
-
-        ax_vel.set_xlabel(r"$t$ [s]")
-        ax_vel.set_ylabel(r"velocity [m/s]")
-        ax_vel.tick_params(axis="both")
-        ax_vel.grid(True, linestyle="--", alpha=0.6)
-
-        plt.setp(ax_dist.get_xticklabels(), visible=False)
-        fig.align_ylabels([ax_dist, ax_vel])
 
         fig.savefig(output_path, dpi=300, bbox_inches="tight")
         plt.close(fig)
@@ -338,36 +319,3 @@ class ReachSimVsRealEvaluator:
 
     def _calculate_l2_distance(self, pose_over_time: np.ndarray) -> np.ndarray:
         return np.linalg.norm(pose_over_time - self._target_tcp_pose, axis=1)
-
-    def _calculate_velocity(
-        self, timestamps: np.ndarray, positions: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Calculate speed (scalar velocity magnitude) between consecutive
-        samples. Returns timestamps of length n-1 (trailing edge of each
-        interval) alongside the corresponding speed values.
-        """
-        dt = np.diff(timestamps)
-        dpos = np.diff(positions, axis=0)
-        speed = np.linalg.norm(dpos, axis=1) / dt
-        return timestamps[1:], speed
-
-    def _smooth(
-        self, values: np.ndarray, timestamps: np.ndarray, window_ms: float
-    ) -> np.ndarray:
-        """Apply a centered moving average. window_ms is converted to a
-        sample count based on this series' average sampling interval, so
-        the smoothing corresponds to the same time span across series with
-        different sampling rates. window_ms=0 returns the input unchanged.
-        """
-        if window_ms <= 0 or values.size < 2:
-            return values
-
-        avg_dt = np.mean(np.diff(timestamps))
-        window_samples = int(round((window_ms / 1000.0) / avg_dt))
-        window_samples = max(window_samples, 1)
-
-        if window_samples <= 1:
-            return values
-
-        kernel = np.ones(window_samples) / window_samples
-        return np.convolve(values, kernel, mode="same")
