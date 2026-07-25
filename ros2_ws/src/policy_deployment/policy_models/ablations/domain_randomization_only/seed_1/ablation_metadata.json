@@ -1,0 +1,21 @@
+{
+  "command": [
+    "uv",
+    "run",
+    "train-jax-ppo",
+    "--env_name",
+    "RobcoReach",
+    "--impl",
+    "warp",
+    "--use_wandb",
+    "--wandb_project",
+    "robco_reach"
+  ],
+  "domain_randomization": true,
+  "noise": false,
+  "seed": 1,
+  "source_checkpoint": "/u/halle/kordl/home_at/Documents/dev/mujoco_playground/logs/RobcoReach-20260725-120114/checkpoints/000052428800",
+  "source_log_dir": "/u/halle/kordl/home_at/Documents/dev/mujoco_playground/logs/RobcoReach-20260725-120114",
+  "variant": "domain_randomization_only",
+  "wandb_run_id": "dk9hr0ac"
+}
