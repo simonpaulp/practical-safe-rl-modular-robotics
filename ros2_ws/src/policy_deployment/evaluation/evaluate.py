@@ -1,12 +1,12 @@
 from reach_performance_plotter import ReachSimVsRealEvaluator
 
 SIM_BAG_FILEPATH = (
-    "../../../../doc/rosbags/policy_sim_run_neither_seed_3/policy_sim_run_x0p35_yneg0p28_z0p70_2026_08_06-14_34_55_0.mcap",
-    "simulation",
+    "../../../../doc/rosbags/reach_policy_runs/seed_3/robot/dr_and_noise/policy_run_x0p35_yneg0p28_z0p70_2026_08_06-14_08_14_0.mcap",
+    "early_robot",
 )
 ROBOT_BAG_FILEPATH = (
-    "../../../../doc/rosbags/policy_run_neither_seed_3/policy_run_x0p35_yneg0p28_z0p70_2026_08_06-14_24_10_0.mcap",
-    "robot",
+    "../../../../doc/rosbags/reach_policy_runs/seed_3/reach_policy_run/reach_policy_run_0.mcap",
+    "early_robot",
 )
 TARGET_TCP_POS = [0.35, -0.28, 0.7]
 
