@@ -33,12 +33,16 @@ def launch_setup(context: LaunchContext):
     )
     readable_timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     bag_dir = os.path.join(workspace_root, "bags", BAG_FOLDER_NAME)
-    custom_data = (
-        f"target_x={TARGET_X},"
-        f"target_y={TARGET_Y},"
-        f"target_z={TARGET_Z},"
-        f"recorded_at={readable_timestamp}"
-    )
+    custom_data_args = [
+        "--custom-data",
+        f"target_x={TARGET_X}",
+        "--custom-data",
+        f"target_y={TARGET_Y}",
+        "--custom-data",
+        f"target_z={TARGET_Z}",
+        "--custom-data",
+        f"recorded_at={readable_timestamp}",
+    ]
     bag_record = ExecuteProcess(
         cmd=[
             "ros2",
@@ -48,8 +52,7 @@ def launch_setup(context: LaunchContext):
             bag_dir,
             "--topics",
             "/current_pose",
-            "--custom-data",
-            custom_data,
+            *custom_data_args,
         ],
         output="screen",
     )
