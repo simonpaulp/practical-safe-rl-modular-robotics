@@ -77,7 +77,7 @@ class ReachSimVsRealEvaluator:
 
         # Second pass: crop both bags to the same window, ending at whichever
         # bag took longer to reach the target. This keeps sim and real
-        # directly comparable in the plot and in the gap integration below.
+        # directly comparable in the plot and in the gap calculation below.
         common_end_time = max(d["own_end_time"] for d in cropped_data.values())
 
         results = {}
@@ -113,9 +113,9 @@ class ReachSimVsRealEvaluator:
         self._print_summary_table(results)
 
     def _print_summary_table(self, results: dict) -> None:
-        integrated_gap = None
+        mean_squared_gap = None
         if "sim" in results and "real" in results:
-            integrated_gap = self._integrate_curve_gap(
+            mean_squared_gap = self._calculate_mean_squared_gap(
                 results["sim"]["timestamps"],
                 results["sim"]["l2_distances"],
                 results["real"]["timestamps"],
@@ -123,37 +123,37 @@ class ReachSimVsRealEvaluator:
             )
 
         table = PrettyTable()
-        table.field_names = ["Bag", "Time to Goal [s]", "Integrated Gap [m*s]"]
+        table.field_names = ["Bag", "Time to Goal [s]", "Mean Squared Gap [m^2]"]
         gap_printed = False
         for role in ("sim", "real"):
             if role not in results:
                 continue
             r = results[role]
-            if not gap_printed and integrated_gap is not None:
-                gap_str = f"{integrated_gap:.4f}"
+            if not gap_printed and mean_squared_gap is not None:
+                gap_str = f"{mean_squared_gap:.6f}"
                 gap_printed = True
             else:
                 gap_str = ""
             table.add_row([r["label"], f"{r['time_to_goal']:.3f}", gap_str])
         print(table)
 
-    def _integrate_curve_gap(
+    def _calculate_mean_squared_gap(
         self,
         timestamps_a: np.ndarray,
         values_a: np.ndarray,
         timestamps_b: np.ndarray,
         values_b: np.ndarray,
     ) -> float:
-        """Integrate the absolute gap between two curves over their
-        overlapping time range using trapezoidal integration. Both curves
-        are linearly interpolated onto a shared time grid before
-        subtracting, since they may not share sample timestamps.
+        """Calculate the mean squared difference between two curves over
+        their overlapping time range. Both curves are linearly interpolated
+        onto a shared time grid before subtracting, since they may not
+        share sample timestamps.
         """
         t_start = max(timestamps_a[0], timestamps_b[0])
         t_end = min(timestamps_a[-1], timestamps_b[-1])
         if t_end <= t_start:
             raise ValueError(
-                "no overlapping time range between curves; cannot integrate gap"
+                "no overlapping time range between curves; cannot calculate gap"
             )
 
         common_timestamps = np.union1d(
@@ -162,8 +162,8 @@ class ReachSimVsRealEvaluator:
         )
         interp_a = np.interp(common_timestamps, timestamps_a, values_a)
         interp_b = np.interp(common_timestamps, timestamps_b, values_b)
-        gap = np.abs(interp_a - interp_b)
-        return float(np.trapezoid(gap, common_timestamps))
+        squared_gap = np.square(interp_a - interp_b)
+        return float(np.mean(squared_gap))
 
     def _extract_tcp_pose_over_time(
         self, path_to_bagfile: str
