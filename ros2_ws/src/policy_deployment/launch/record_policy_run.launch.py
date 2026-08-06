@@ -36,11 +36,8 @@ def launch_setup(context: LaunchContext):
     custom_data_args = [
         "--custom-data",
         f"target_x={TARGET_X}",
-        "--custom-data",
         f"target_y={TARGET_Y}",
-        "--custom-data",
         f"target_z={TARGET_Z}",
-        "--custom-data",
         f"recorded_at={readable_timestamp}",
     ]
     bag_record = ExecuteProcess(
