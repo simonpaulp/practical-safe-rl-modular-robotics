@@ -23,13 +23,7 @@ TARGET_POSE_MESSAGE = (
     "}"
     "}"
 )
-
-
-def sanitize_float(value: float, decimals: int = 2) -> str:
-    formatted = f"{round(value, decimals):.{decimals}f}"
-    formatted = formatted.replace("-", "neg")
-    formatted = formatted.replace(".", "p")
-    return formatted
+BAG_FOLDER_NAME = "reach_policy_run"
 
 
 def launch_setup(context: LaunchContext):
@@ -37,14 +31,13 @@ def launch_setup(context: LaunchContext):
     workspace_root = (
         os.path.dirname(install_dir) if install_dir else os.path.expanduser("~")
     )
-    timestamp = datetime.now().strftime("%Y_%m_%d-%H_%M_%S")
-    pos_str = (
-        f"x{sanitize_float(TARGET_X)}_"
-        f"y{sanitize_float(TARGET_Y)}_"
-        f"z{sanitize_float(TARGET_Z)}"
-    )
-    bag_dir = os.path.join(
-        workspace_root, "bag_files", f"policy_run_{pos_str}_{timestamp}"
+    readable_timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    bag_dir = os.path.join(workspace_root, "bag_files", BAG_FOLDER_NAME)
+    custom_data = (
+        f"target_x={TARGET_X},"
+        f"target_y={TARGET_Y},"
+        f"target_z={TARGET_Z},"
+        f"recorded_at={readable_timestamp}"
     )
     bag_record = ExecuteProcess(
         cmd=[
@@ -55,6 +48,8 @@ def launch_setup(context: LaunchContext):
             bag_dir,
             "--topics",
             "/current_pose",
+            "--custom-data",
+            custom_data,
         ],
         output="screen",
     )
