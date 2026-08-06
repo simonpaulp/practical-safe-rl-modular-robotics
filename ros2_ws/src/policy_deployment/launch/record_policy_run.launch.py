@@ -11,9 +11,9 @@ from launch_ros.actions import Node
 
 TARGET_POSE_TOPIC = "/target_pose"
 TARGET_POSE_PUBLISH_HZ = 10.0
-TARGET_X = 0.72
-TARGET_Y = 0.00
-TARGET_Z = 0.65
+TARGET_X = 0.35
+TARGET_Y = -0.28
+TARGET_Z = 0.70
 TARGET_POSE_MESSAGE = (
     "{"
     "header: {frame_id: world}, "
