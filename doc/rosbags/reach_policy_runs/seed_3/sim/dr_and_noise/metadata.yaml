@@ -2,10 +2,10 @@ rosbag2_bagfile_information:
   version: 9
   storage_identifier: mcap
   duration:
-    nanoseconds: 31100017641
+    nanoseconds: 19439799899
   starting_time:
-    nanoseconds_since_epoch: 1786018095603040812
-  message_count: 1556
+    nanoseconds_since_epoch: 1786020100041727702
+  message_count: 19418
   topics_with_message_count:
     - topic_metadata:
         name: /current_pose
@@ -14,8 +14,8 @@ rosbag2_bagfile_information:
         offered_qos_profiles:
           - history: unknown
             depth: 0
-            reliability: reliable
-            durability: transient_local
+            reliability: best_effort
+            durability: volatile
             deadline:
               sec: 9223372036
               nsec: 854775807
@@ -28,17 +28,17 @@ rosbag2_bagfile_information:
               nsec: 854775807
             avoid_ros_namespace_conventions: false
         type_description_hash: RIHS01_10f3786d7d40fd2b54367835614bff85d4ad3b5dab62bf8bca0cc232d73b4cd8
-      message_count: 1556
+      message_count: 19418
   compression_format: ""
   compression_mode: ""
   relative_file_paths:
-    - policy_run_x0p35_yneg0p28_z0p70_2026_08_06-14_08_14_0.mcap
+    - policy_sim_run_x0p35_yneg0p28_z0p70_2026_08_06-14_41_29_0.mcap
   files:
-    - path: policy_run_x0p35_yneg0p28_z0p70_2026_08_06-14_08_14_0.mcap
+    - path: policy_sim_run_x0p35_yneg0p28_z0p70_2026_08_06-14_41_29_0.mcap
       starting_time:
-        nanoseconds_since_epoch: 1786018095603040812
+        nanoseconds_since_epoch: 1786020100041727702
       duration:
-        nanoseconds: 31100017641
-      message_count: 1556
+        nanoseconds: 19439799899
+      message_count: 19418
   custom_data: ~
   ros_distro: jazzy
