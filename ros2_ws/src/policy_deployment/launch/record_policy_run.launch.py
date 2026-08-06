@@ -32,7 +32,7 @@ def launch_setup(context: LaunchContext):
         os.path.dirname(install_dir) if install_dir else os.path.expanduser("~")
     )
     readable_timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    bag_dir = os.path.join(workspace_root, "bag_files", BAG_FOLDER_NAME)
+    bag_dir = os.path.join(workspace_root, "bags", BAG_FOLDER_NAME)
     custom_data = (
         f"target_x={TARGET_X},"
         f"target_y={TARGET_Y},"

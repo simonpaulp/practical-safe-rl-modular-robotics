@@ -1,11 +1,14 @@
 from reach_performance_plotter import ReachSimVsRealEvaluator
 
 SIM_BAG_FILEPATH = (
-    "../../../bags/policy_sim_test_run_1/policy_sim_test_run_1_0.mcap",
+    "../../../../doc/rosbags/policy_sim_run_neither_seed_3/policy_sim_run_x0p35_yneg0p28_z0p70_2026_08_06-14_34_55_0.mcap",
     "simulation",
 )
-ROBOT_BAG_FILEPATH = ("../../../bags/policy_run_4/policy_run_4_0.mcap", "robot")
+ROBOT_BAG_FILEPATH = (
+    "../../../../doc/rosbags/policy_run_neither_seed_3/policy_run_x0p35_yneg0p28_z0p70_2026_08_06-14_24_10_0.mcap",
+    "robot",
+)
 TARGET_TCP_POS = [0.35, -0.28, 0.7]
 
-plotter = ReachSimVsRealEvaluator(ROBOT_BAG_FILEPATH, SIM_BAG_FILEPATH, TARGET_TCP_POS)
+plotter = ReachSimVsRealEvaluator(SIM_BAG_FILEPATH, ROBOT_BAG_FILEPATH, TARGET_TCP_POS)
 plotter.evaluate("tcp_to_target.pdf")
