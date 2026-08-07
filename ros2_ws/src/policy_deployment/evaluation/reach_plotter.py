@@ -46,15 +46,15 @@ class ReachPlotter:
     def print_summary_table(
         self, results: dict, mean_squared_gap: float | None = None
     ) -> None:
-        """Print a table of time to goal, settling time, and (once) the
+        """Print a table of time to goal, approach time, and (once) the
         mean squared gap between runs, if provided. Each value in `results`
-        must contain "label", "time_to_goal" and "settling_time".
+        must contain "label", "time_to_goal" and "approach_time".
         """
         table = PrettyTable()
         table.field_names = [
             "Bag",
             "Time to Goal [s]",
-            "Settling Time [s]",
+            "Approach Time [s]",
             "Mean Squared Gap [m^2]",
         ]
         gap_printed = False
@@ -68,7 +68,7 @@ class ReachPlotter:
                 [
                     result["label"],
                     f"{result['time_to_goal']:.3f}",
-                    f"{result['settling_time']:.3f}",
+                    f"{result['approach_time']:.3f}",
                     gap_str,
                 ]
             )

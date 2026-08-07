@@ -1,13 +1,13 @@
 import numpy as np
 
 FINAL_POSE_REACHED_EPSILON_IN_M = 1e-2
-SETTLING_REGION_EPSILON_IN_M = 5e-2
+NEIGHBORHOOD_EPSILON_IN_M = 5e-2
 LEAD_TIME_S = 0.1
 TIME_IN_FINAL_POSE_UNTIL_COUNTS_AS_REACHED_IN_S = 0.1
 
 
 class ReachKpiCalculator:
-    """Calculates reach-policy KPIs (time to goal, settling time, mean
+    """Calculates reach-policy KPIs (time to goal, approach time, mean
     squared gap between two runs) from raw, uncropped TCP pose recordings
     relative to a fixed target pose."""
 
@@ -21,7 +21,8 @@ class ReachKpiCalculator:
         - positions: cropped positions, aligned with timestamps
         - l2_distances: L2 distance to target over the cropped timestamps
         - time_to_goal: time from movement start until target is reached
-        - settling_time: time spent settling into the target region
+        - approach_time: time from movement start until the neighborhood region
+          (NEIGHBORHOOD_EPSILON_IN_M) is entered for the first time
         - own_end_time: time (in the cropped timeline) the target was reached,
           used to compute a shared window when comparing multiple runs
         """
@@ -32,8 +33,8 @@ class ReachKpiCalculator:
             cropped_timestamps, cropped_positions
         )
         own_end_time = cropped_timestamps[end_index]
-        settling_time = self._calculate_settling_time(
-            cropped_timestamps, cropped_positions, end_index
+        approach_time = self._calculate_approach_time(
+            cropped_timestamps, cropped_positions
         )
 
         return {
@@ -41,7 +42,7 @@ class ReachKpiCalculator:
             "positions": cropped_positions,
             "l2_distances": self._calculate_l2_distance(cropped_positions),
             "time_to_goal": own_end_time - LEAD_TIME_S,
-            "settling_time": settling_time,
+            "approach_time": approach_time,
             "own_end_time": own_end_time,
         }
 
@@ -162,7 +163,7 @@ class ReachKpiCalculator:
     def _find_first_within_eps_index(
         self,
         positions: np.ndarray,
-        eps: float = SETTLING_REGION_EPSILON_IN_M,
+        eps: float = NEIGHBORHOOD_EPSILON_IN_M,
     ) -> int:
         """Return the index of the first sample where the L2 distance to the
         target pose drops below eps, regardless of whether it stays there.
@@ -174,26 +175,22 @@ class ReachKpiCalculator:
         if within_eps_indices.size == 0:
             raise ValueError(
                 "L2 distance to target never drops below eps; "
-                "cannot determine settling time"
+                "cannot determine approach time"
             )
         return int(within_eps_indices[0])
 
-    def _calculate_settling_time(
+    def _calculate_approach_time(
         self,
         timestamps: np.ndarray,
         positions: np.ndarray,
-        functional_end_index: int,
-        approach_eps: float = SETTLING_REGION_EPSILON_IN_M,
+        eps: float = NEIGHBORHOOD_EPSILON_IN_M,
     ) -> float:
-        """Calculate the settling time: the time between the first sample
-        where the L2 distance to the target drops below approach_eps, and
-        the start of the final stable run (functional end) that stays below
-        the (tighter) functional-end eps.
+        """Calculate the approach time: the time from the functional start
+        (t=LEAD_TIME_S in the cropped timeline) until the L2 distance to the
+        target first drops below eps.
         """
-        first_within_eps_index = self._find_first_within_eps_index(
-            positions, approach_eps
-        )
-        return timestamps[functional_end_index] - timestamps[first_within_eps_index]
+        first_within_eps_index = self._find_first_within_eps_index(positions, eps)
+        return timestamps[first_within_eps_index] - LEAD_TIME_S
 
     def _crop_to_functional_start(
         self,
