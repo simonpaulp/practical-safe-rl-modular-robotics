@@ -54,7 +54,7 @@ class ReachPlotter:
         table.field_names = [
             "Bag",
             "Time to Goal [s]",
-            "Approach Time [s]",
+            "Time to Goal Region [s]",
             "Mean Squared Gap [m^2]",
         ]
         gap_printed = False
