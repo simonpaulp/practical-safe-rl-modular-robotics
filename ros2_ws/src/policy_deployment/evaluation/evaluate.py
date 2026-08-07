@@ -1,4 +1,4 @@
-from reach_performance_plotter import ReachSimVsRealEvaluator
+from reach_sim_vs_real_evaluator import ReachSimVsRealEvaluator
 
 SIM_BAG_FILEPATH = (
     "../../../../doc/rosbags/reach_policy_runs/seed_1/sim/neither/reach_policy_run_sim_0.mcap",
