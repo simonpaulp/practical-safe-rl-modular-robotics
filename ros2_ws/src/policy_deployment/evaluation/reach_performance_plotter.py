@@ -7,9 +7,10 @@ from prettytable import PrettyTable
 from rosidl_runtime_py.utilities import get_message
 from rclpy.serialization import deserialize_message
 
-Z_MOVEMENT_EPSILON_IN_M = 1e-2
+FINAL_POSE_REACHED_EPSILON_IN_M = 1e-2
+SETTLING_REGION_EPSILON_IN_M = 5e-2
 LEAD_TIME_S = 0.1
-STAYS_BELOW_TIME_IN_S = 0.1
+TIME_IN_FINAL_POSE_UNTIL_COUNTS_AS_REACHED_IN_S = 0.1
 
 mpl.rcParams.update(
     {
@@ -61,12 +62,16 @@ class ReachSimVsRealEvaluator:
                 cropped_timestamps, cropped_positions
             )
             own_end_time = cropped_timestamps[end_index]
+            settling_time = self._calculate_settling_time(
+                cropped_timestamps, cropped_positions, end_index
+            )
 
             cropped_data[role] = {
                 "label": label,
                 "timestamps": cropped_timestamps,
                 "positions": cropped_positions,
                 "time_to_goal": own_end_time - LEAD_TIME_S,
+                "settling_time": settling_time,
                 "own_end_time": own_end_time,
             }
 
@@ -96,6 +101,7 @@ class ReachSimVsRealEvaluator:
                 "timestamps": window_timestamps,
                 "l2_distances": l2_distances,
                 "time_to_goal": data["time_to_goal"],
+                "settling_time": data["settling_time"],
             }
 
         ax_dist.set_xlim(0, common_end_time)
@@ -123,7 +129,12 @@ class ReachSimVsRealEvaluator:
             )
 
         table = PrettyTable()
-        table.field_names = ["Bag", "Time to Goal [s]", "Mean Squared Gap [m^2]"]
+        table.field_names = [
+            "Bag",
+            "Time to Goal [s]",
+            "Settling Time [s]",
+            "Mean Squared Gap [m^2]",
+        ]
         gap_printed = False
         for role in ("sim", "real"):
             if role not in results:
@@ -134,7 +145,14 @@ class ReachSimVsRealEvaluator:
                 gap_printed = True
             else:
                 gap_str = ""
-            table.add_row([r["label"], f"{r['time_to_goal']:.3f}", gap_str])
+            table.add_row(
+                [
+                    r["label"],
+                    f"{r['time_to_goal']:.3f}",
+                    f"{r['settling_time']:.3f}",
+                    gap_str,
+                ]
+            )
         print(table)
 
     def _calculate_mean_squared_gap(
@@ -220,7 +238,7 @@ class ReachSimVsRealEvaluator:
         self,
         timestamps: np.ndarray,
         positions: np.ndarray,
-        eps: float = Z_MOVEMENT_EPSILON_IN_M,
+        eps: float = FINAL_POSE_REACHED_EPSILON_IN_M,
     ) -> int:
         """Return the index of the first sample where the z coordinate has
         moved by more than eps relative to the first recorded sample.
@@ -242,8 +260,8 @@ class ReachSimVsRealEvaluator:
         self,
         timestamps: np.ndarray,
         positions: np.ndarray,
-        eps: float = Z_MOVEMENT_EPSILON_IN_M,
-        stays_below_time: float = STAYS_BELOW_TIME_IN_S,
+        eps: float = FINAL_POSE_REACHED_EPSILON_IN_M,
+        stays_below_time: float = TIME_IN_FINAL_POSE_UNTIL_COUNTS_AS_REACHED_IN_S,
     ) -> int:
         """Return the index of the first sample where the L2 distance to the
         target pose drops below eps and stays below eps for at least
@@ -273,11 +291,47 @@ class ReachSimVsRealEvaluator:
             "cannot determine functional end"
         )
 
+    def _find_first_within_eps_index(
+        self,
+        positions: np.ndarray,
+        eps: float = SETTLING_REGION_EPSILON_IN_M,
+    ) -> int:
+        """Return the index of the first sample where the L2 distance to the
+        target pose drops below eps, regardless of whether it stays there.
+
+        Raises ValueError if the distance never drops below eps.
+        """
+        l2_distances = self._calculate_l2_distance(positions)
+        within_eps_indices = np.flatnonzero(l2_distances < eps)
+        if within_eps_indices.size == 0:
+            raise ValueError(
+                "L2 distance to target never drops below eps; "
+                "cannot determine settling time"
+            )
+        return int(within_eps_indices[0])
+
+    def _calculate_settling_time(
+        self,
+        timestamps: np.ndarray,
+        positions: np.ndarray,
+        functional_end_index: int,
+        approach_eps: float = SETTLING_REGION_EPSILON_IN_M,
+    ) -> float:
+        """Calculate the settling time: the time between the first sample
+        where the L2 distance to the target drops below approach_eps, and
+        the start of the final stable run (functional end) that stays below
+        the (tighter) functional-end eps.
+        """
+        first_within_eps_index = self._find_first_within_eps_index(
+            positions, approach_eps
+        )
+        return timestamps[functional_end_index] - timestamps[first_within_eps_index]
+
     def _crop_to_functional_start(
         self,
         timestamps: np.ndarray,
         positions: np.ndarray,
-        eps: float = Z_MOVEMENT_EPSILON_IN_M,
+        eps: float = FINAL_POSE_REACHED_EPSILON_IN_M,
         lead_time: float = LEAD_TIME_S,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Crop the data so it starts `lead_time` seconds before the
