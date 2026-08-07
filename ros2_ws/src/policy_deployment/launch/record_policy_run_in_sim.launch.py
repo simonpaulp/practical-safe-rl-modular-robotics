@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 from datetime import datetime
 from pathlib import Path
 
 from ament_index_python.packages import get_package_prefix
-from launch import LaunchDescription
+from launch import LaunchDescription, LaunchContext
 from launch.actions import (
     DeclareLaunchArgument,
     ExecuteProcess,
     LogInfo,
+    OpaqueFunction,
     TimerAction,
 )
 from launch.conditions import IfCondition
@@ -49,11 +52,7 @@ TARGET_POSE_MESSAGE = (
     "}"
 )
 
-# Bag recording starts this many seconds before policy_wrapper is launched.
-# Kept identical to the original bag-recording launch file so runs are comparable.
-BAG_TO_POLICY_START_DELAY = 2.0
-POLICY_WRAPPER_START_PERIOD = 5.0
-BAG_RECORD_START_PERIOD = POLICY_WRAPPER_START_PERIOD - BAG_TO_POLICY_START_DELAY
+BAG_FOLDER_NAME = "reach_policy_run_sim"
 
 JOINT_NAMES = [
     "joint0_joint",
@@ -63,13 +62,6 @@ JOINT_NAMES = [
     "joint4_joint",
     "joint5_joint",
 ]
-
-
-def sanitize_float(value: float, decimals: int = 2) -> str:
-    formatted = f"{round(value, decimals):.{decimals}f}"
-    formatted = formatted.replace("-", "neg")
-    formatted = formatted.replace(".", "p")
-    return formatted
 
 
 def get_ros2_workspace_dir() -> Path:
@@ -106,7 +98,9 @@ def get_source_package_dir(ros2_workspace_dir: Path, package_name: str) -> Path:
 
 def is_position_mode_condition() -> IfCondition:
     return IfCondition(
-        PythonExpression(["'", LaunchConfiguration("sim_control_mode"), "' == 'position'"])
+        PythonExpression(
+            ["'", LaunchConfiguration("sim_control_mode"), "' == 'position'"]
+        )
     )
 
 
@@ -114,6 +108,13 @@ def is_crisp_mode_condition() -> IfCondition:
     return IfCondition(
         PythonExpression(["'", LaunchConfiguration("sim_control_mode"), "' == 'crisp'"])
     )
+
+
+def clear_existing_bag_dir(context: LaunchContext, bag_dir: str):
+    """remove a previous bag directory so rosbag2 can record into the same path again"""
+    if os.path.isdir(bag_dir):
+        shutil.rmtree(bag_dir)
+    return []
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -136,19 +137,22 @@ def generate_launch_description() -> LaunchDescription:
         / "robco_reach_scene.xml"
     )
 
-    # --- bag recording (from the liked launch file) ---
-    timestamp = datetime.now().strftime("%Y_%m_%d-%H_%M_%S")
-    pos_str = (
-        f"x{sanitize_float(TARGET_X)}_"
-        f"y{sanitize_float(TARGET_Y)}_"
-        f"z{sanitize_float(TARGET_Z)}"
-    )
-    bag_dir = str(
-        ros2_workspace_dir / "bag_files" / f"policy_sim_run_{pos_str}_{timestamp}"
-    )
+    # --- bag recording (aligned with the hardware launch file) ---
+    readable_timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    bag_dir = str(ros2_workspace_dir / "bags" / BAG_FOLDER_NAME)
+    custom_data_args = [
+        "--custom-data",
+        f"target_x={TARGET_X}",
+        f"target_y={TARGET_Y}",
+        f"target_z={TARGET_Z}",
+        f"recorded_at={readable_timestamp}",
+    ]
+
+    clear_bag_dir = OpaqueFunction(function=clear_existing_bag_dir, args=[bag_dir])
 
     user_info_log_msg = LogInfo(
-        msg="Topics to be recorded must be added manually in the launch script."
+        msg="Topics to be recorded must be added manually in the launch script.\n"
+        "Existing bags with identical name will be overwritten."
     )
 
     bag_record = ExecuteProcess(
@@ -160,6 +164,7 @@ def generate_launch_description() -> LaunchDescription:
             bag_dir,
             "--topics",
             TCP_POSE_TOPIC,
+            *custom_data_args,
         ],
         output="screen",
     )
@@ -405,6 +410,7 @@ def generate_launch_description() -> LaunchDescription:
             declare_sim_state_port,
             declare_sim_command_port,
             user_info_log_msg,
+            clear_bag_dir,
             ros_bridge,
             TimerAction(
                 period=1.0,
