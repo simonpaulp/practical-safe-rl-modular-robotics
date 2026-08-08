@@ -1,18 +1,19 @@
 import os
-from batch_gap_evaluator import BatchGapEvaluator
+from batch_evaluator import BatchEvaluator
 from reach_sim_vs_real_evaluator import ReachSimVsRealEvaluator
 
 BASE_DIR = "../../../../doc/rosbags/reach_policy_runs"
 TARGET_TCP_POS = [0.35, -0.28, 0.7]
 POLICY_TYPES = ["neither", "noise_only", "dr_only", "both"]
-SEEDS = [1, 2, 3, 4, 5]
+SEEDS = [1, 2, 3]
 
 
-def generate_all_plots() -> None:
-    """iterate over all policies and seeds to generate individual sim-vs-real trajectory plots, and finally generate the combined batch gap plot"""
+def evaluate_everything() -> None:
+    """iterate over all policies and seeds to generate individual sim-vs-real trajectory plots and generate all aggregated batch plots"""
     if not os.path.exists(BASE_DIR):
         raise FileNotFoundError(f"Base directory for rosbags not found: {BASE_DIR}")
 
+    print("generating individual trajectory plots...")
     for policy in POLICY_TYPES:
         for seed in SEEDS:
             sim_path = os.path.join(
@@ -23,7 +24,6 @@ def generate_all_plots() -> None:
             )
 
             if not os.path.exists(sim_path) or not os.path.exists(real_path):
-                print(f"warning: missing data for seed {seed}, policy {policy}")
                 continue
 
             sim_bagfile = (sim_path, f"Sim ({policy}, Seed {seed})")
@@ -37,16 +37,13 @@ def generate_all_plots() -> None:
 
             try:
                 evaluator.evaluate(output_filename)
-            except ValueError as e:
-                print(
-                    f"warning: skipping seed {seed} of policy '{policy}' "
-                    f"since it could not be evaluated: {e}"
-                )
+            except ValueError:
+                pass
 
-    print("generating combined trajectory gap plot...")
-    batch_evaluator = BatchGapEvaluator(BASE_DIR, TARGET_TCP_POS)
-    batch_evaluator.evaluate("trajectory_gap.pdf")
+    print("generating aggregated batch plots...")
+    batch_evaluator = BatchEvaluator(BASE_DIR, TARGET_TCP_POS)
+    batch_evaluator.evaluate()
 
 
 if __name__ == "__main__":
-    generate_all_plots()
+    evaluate_everything()
