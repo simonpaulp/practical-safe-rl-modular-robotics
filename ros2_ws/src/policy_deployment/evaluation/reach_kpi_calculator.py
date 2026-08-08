@@ -1,8 +1,9 @@
 import numpy as np
 
+START_MOVEMENT_EPSILON_IN_M = 1e-2
 FINAL_POSE_REACHED_EPSILON_IN_M = 3e-2
 NEIGHBORHOOD_EPSILON_IN_M = 10e-2
-LEAD_TIME_S = 0.1
+LEAD_TIME_S = 0.2
 TIME_IN_FINAL_POSE_UNTIL_COUNTS_AS_REACHED_IN_S = 0.1
 
 
@@ -107,7 +108,7 @@ class ReachKpiCalculator:
         self,
         timestamps: np.ndarray,
         positions: np.ndarray,
-        eps: float = FINAL_POSE_REACHED_EPSILON_IN_M,
+        eps: float = START_MOVEMENT_EPSILON_IN_M,
     ) -> int:
         """Return the index of the first sample where the z coordinate has
         moved by more than eps relative to the first recorded sample.

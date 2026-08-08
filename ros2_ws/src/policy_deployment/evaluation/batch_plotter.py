@@ -87,8 +87,8 @@ class BatchPlotter:
         policies = list(data.keys())
         x_positions = np.arange(len(policies))
 
-        roles = ["sim", "real"]
-        colors = {"sim": "#1f77b4", "real": "#ff7f0e"}
+        roles = ["real", "sim"]
+        colors = {"real": "#1f77b4", "sim": "#ff7f0e"}
 
         all_seeds = set()
         for policy_data in data.values():

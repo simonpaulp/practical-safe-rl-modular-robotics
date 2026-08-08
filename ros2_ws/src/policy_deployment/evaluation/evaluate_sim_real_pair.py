@@ -10,8 +10,8 @@ def evaluate_sim_real_pair(
     sim_bag_path: str, real_bag_path: str, output_path: str
 ) -> None:
     """compare a single sim and real bag file and plot their L2-distance-to-target curves"""
-    sim_bagfile = (sim_bag_path, "Sim")
-    real_bagfile = (real_bag_path, "Real")
+    sim_bagfile = (sim_bag_path, "simulation")
+    real_bagfile = (real_bag_path, "robot")
 
     evaluator = ReachSimVsRealEvaluator(sim_bagfile, real_bagfile, TARGET_TCP_POS)
     evaluator.evaluate(output_path)

@@ -13,11 +13,11 @@ class ReachSimVsRealEvaluator:
     def __init__(
         self,
         sim_bagfile: tuple[str, str],
-        real_bagfile: tuple[str, str],
+        robot_bagfile: tuple[str, str],
         target_tcp_pose: list[float],
     ) -> None:
         self._sim_bagfile = sim_bagfile
-        self._real_bagfile = real_bagfile
+        self._robot_bagfile = robot_bagfile
         self._kpi_calculator = ReachKpiCalculator(target_tcp_pose)
         self._plotter = ReachPlotter()
 
@@ -65,8 +65,8 @@ class ReachSimVsRealEvaluator:
         for the target topic"""
         kpi_results = {}
         for role, (path, label) in (
+            ("real", self._robot_bagfile),
             ("sim", self._sim_bagfile),
-            ("real", self._real_bagfile),
         ):
             reader = RosbagPoseReader(path)
             timestamps, positions = reader.extract_pose_over_time(TCP_POSE_TOPIC_NAME)

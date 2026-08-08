@@ -56,11 +56,11 @@ def _compute_all_pairs() -> dict[
             if not os.path.exists(sim_path) or not os.path.exists(real_path):
                 continue
 
-            sim_bagfile = (sim_path, f"Sim ({policy}, Seed {seed})")
-            real_bagfile = (real_path, f"Real ({policy}, Seed {seed})")
+            sim_bagfile = (sim_path, f"simulation ({policy}, seed {seed})")
+            robot_bagfile = (real_path, f"robot ({policy}, seed {seed})")
 
             evaluator = ReachSimVsRealEvaluator(
-                sim_bagfile, real_bagfile, TARGET_TCP_POS
+                sim_bagfile, robot_bagfile, TARGET_TCP_POS
             )
 
             try:
