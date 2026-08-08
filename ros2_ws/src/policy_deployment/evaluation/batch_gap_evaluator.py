@@ -18,15 +18,15 @@ class BatchGapEvaluator:
 
     def evaluate(self, output_path: str) -> None:
         """run the batch evaluation for all seeds and policies and plot the result"""
-        gaps = {policy: [] for policy in POLICY_TYPES}
+        gaps = {policy: {} for policy in POLICY_TYPES}
 
         for policy in POLICY_TYPES:
             for seed in SEEDS:
                 gap = self._calculate_gap_for_run(seed, policy)
                 if gap is not None:
-                    gaps[policy].append(gap)
+                    gaps[policy][seed] = gap
 
-        self._plotter.plot_gap_boxplot(gaps, output_path)
+        self._plotter.plot_gap_lines(gaps, output_path)
 
     def _calculate_gap_for_run(self, seed: int, policy: str) -> float | None:
         """calculate the mean squared gap for a specific seed and policy pair"""
