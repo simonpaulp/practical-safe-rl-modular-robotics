@@ -1,7 +1,7 @@
 import os
 
 from batch_evaluator import BatchEvaluator, make_fixed_sim_variant_resolver
-from config import POLICY_TYPES, SEEDS, STIFFNESS_VARIANTS
+from config import POLICY_TYPES, SEEDS, STIFFNESS_VARIANTS, format_policy_name
 from reach_sim_vs_real_evaluator import ReachSimVsRealEvaluator
 
 BASE_DIR = "../../../../doc/rosbags/reach_policy_runs"
@@ -88,8 +88,11 @@ def _compute_all_pairs() -> dict[
             if not os.path.exists(sim_path) or not os.path.exists(real_path):
                 continue
 
-            sim_bagfile = (sim_path, f"simulation ({sim_variant}, seed {seed})")
-            robot_bagfile = (real_path, f"robot ({real_variant}, seed {seed})")
+            sim_display_name = format_policy_name(sim_variant)
+            real_display_name = format_policy_name(real_variant)
+
+            sim_bagfile = (sim_path, f"simulation ({sim_display_name}, seed {seed})")
+            robot_bagfile = (real_path, f"robot ({real_display_name}, seed {seed})")
 
             evaluator = ReachSimVsRealEvaluator(
                 sim_bagfile, robot_bagfile, TARGET_TCP_POS
