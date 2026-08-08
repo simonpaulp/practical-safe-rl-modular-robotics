@@ -1,10 +1,10 @@
 import os
+
+from batch_plotter import BatchPlotter
+from config import POLICY_TYPES, SEEDS
 from reach_kpi_calculator import ReachKpiCalculator
 from rosbag_pose_reader import RosbagPoseReader
-from batch_plotter import BatchPlotter
 
-POLICY_TYPES = ["neither", "noise_only", "dr_only", "both"]
-SEEDS = [1, 2, 3]
 TCP_POSE_TOPIC_NAME = "/current_pose"
 
 

@@ -1,11 +1,11 @@
 import os
+
 from batch_evaluator import BatchEvaluator
+from config import POLICY_TYPES, SEEDS
 from reach_sim_vs_real_evaluator import ReachSimVsRealEvaluator
 
 BASE_DIR = "../../../../doc/rosbags/reach_policy_runs"
 TARGET_TCP_POS = [0.35, -0.28, 0.7]
-POLICY_TYPES = ["neither", "noise_only", "dr_only", "both"]
-SEEDS = [1, 2, 3]
 
 
 def evaluate_everything() -> None:

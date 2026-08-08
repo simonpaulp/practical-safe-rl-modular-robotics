@@ -1,15 +1,9 @@
-import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 
-mpl.rcParams.update(
-    {
-        "text.usetex": True,
-        "font.family": "serif",
-        "font.serif": ["Computer Modern Roman"],
-        "font.size": 24,
-    }
-)
+from config import apply_plot_style, format_policy_name, get_seed_marker
+
+apply_plot_style()
 
 SCATTER_ALPHA = 0.7
 LINE_WIDTH = 2
@@ -50,15 +44,15 @@ class BatchPlotter:
                 ax.plot(
                     seed_positions,
                     seed_values,
-                    marker="o",
+                    marker=get_seed_marker(seed),
                     linewidth=LINE_WIDTH,
                     markersize=MARKER_SIZE,
                     alpha=LINE_ALPHA,
-                    label=f"Seed {seed}",
+                    label=f"{seed}",
                 )
 
         ax.set_xticks(positions)
-        ax.set_xticklabels([self._format_policy_name(p) for p in policies])
+        ax.set_xticklabels([format_policy_name(p) for p in policies])
         ax.set_ylabel(r"Mean Squared Gap [$m^2$]")
         ax.grid(True, axis="y", linestyle="--", alpha=0.6)
 
@@ -74,7 +68,8 @@ class BatchPlotter:
         ylabel: str,
         output_path: str,
     ) -> None:
-        """plot metrics with scattered seeds grouped by sim and real per policy and connected by thin lines"""
+        """plot metrics with scattered seeds grouped by sim and real per policy and connected by thin lines;
+        seed identity is encoded by marker shape, sim/real by color"""
         fig, ax = plt.subplots(1, 1, figsize=(12, 6))
         policies = list(data.keys())
         x_positions = np.arange(len(policies))
@@ -88,9 +83,11 @@ class BatchPlotter:
                 all_seeds.update(role_data.keys())
         sorted_seeds = sorted(list(all_seeds))
 
-        labels_added = set()
+        role_legend_handles = []
+        seed_legend_handles = []
 
         for role in roles:
+            role_added_to_legend = False
             for seed in sorted_seeds:
                 seed_x = []
                 seed_y = []
@@ -104,41 +101,62 @@ class BatchPlotter:
                         seed_x.append(x_pos)
                         seed_y.append(data[policy][role][seed])
 
-                if seed_y:
-                    ax.plot(
-                        seed_x,
-                        seed_y,
-                        color=colors[role],
-                        alpha=THIN_LINE_ALPHA,
-                        linewidth=THIN_LINE_WIDTH,
-                        zorder=2,
-                    )
+                if not seed_y:
+                    continue
 
-                    label = role.capitalize() if role not in labels_added else None
-                    if label:
-                        labels_added.add(role)
+                ax.plot(
+                    seed_x,
+                    seed_y,
+                    color=colors[role],
+                    alpha=THIN_LINE_ALPHA,
+                    linewidth=THIN_LINE_WIDTH,
+                    zorder=2,
+                )
 
-                    ax.scatter(
-                        seed_x,
-                        seed_y,
-                        color=colors[role],
-                        alpha=SCATTER_ALPHA,
-                        label=label,
-                        zorder=3,
-                        s=50,
+                if not role_added_to_legend:
+                    role_legend_handles.append(
+                        plt.Line2D(
+                            [0],
+                            [0],
+                            color=colors[role],
+                            marker="o",
+                            linestyle="",
+                            label=role.capitalize(),
+                        )
                     )
+                    role_added_to_legend = True
+
+        for seed in sorted_seeds:
+            seed_legend_handles.append(
+                plt.Line2D(
+                    [0],
+                    [0],
+                    color="gray",
+                    marker=get_seed_marker(seed),
+                    linestyle="",
+                    label=f"{seed}",
+                )
+            )
 
         ax.set_xticks(x_positions)
-        ax.set_xticklabels([self._format_policy_name(p) for p in policies])
+        ax.set_xticklabels([format_policy_name(p) for p in policies])
         ax.set_ylabel(ylabel)
         ax.grid(True, axis="y", linestyle="--", alpha=0.6)
 
-        ax.legend(title="Domain", bbox_to_anchor=(1.05, 1), loc="upper left")
+        domain_legend = ax.legend(
+            handles=role_legend_handles,
+            title="Domain",
+            bbox_to_anchor=(1.05, 1),
+            loc="upper left",
+        )
+        ax.add_artist(domain_legend)
+        ax.legend(
+            handles=seed_legend_handles,
+            title="Seeds",
+            bbox_to_anchor=(1.05, 0.6),
+            loc="upper left",
+        )
 
         fig.savefig(output_path, dpi=300, bbox_inches="tight")
         plt.close(fig)
         print(f"saved grouped scatter plot to {output_path}")
-
-    def _format_policy_name(self, raw_name: str) -> str:
-        """convert raw directory names to display-friendly labels"""
-        return raw_name.replace("_", " ").title()

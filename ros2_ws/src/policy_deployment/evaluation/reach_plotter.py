@@ -1,15 +1,9 @@
-import matplotlib as mpl
 import matplotlib.pyplot as plt
 from prettytable import PrettyTable
 
-mpl.rcParams.update(
-    {
-        "text.usetex": True,
-        "font.family": "serif",
-        "font.serif": ["Computer Modern Roman"],
-        "font.size": 24,
-    }
-)
+from config import apply_plot_style
+
+apply_plot_style()
 
 
 class ReachPlotter:
