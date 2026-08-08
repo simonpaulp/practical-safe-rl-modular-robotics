@@ -351,6 +351,9 @@ ros2_ws/log/
 ros2_ws/bags/*
 !ros2_ws/bags/trajectory_comparer.py
 
+# Plots
+ros2_ws/src/policy_deployment/evaluation/*.pdf
+
 # external packages
 ros2_ws/src/robco_ros2
 ros2_ws/src/crisp_controllers
