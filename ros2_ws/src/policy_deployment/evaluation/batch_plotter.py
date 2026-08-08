@@ -13,7 +13,7 @@ LINE_ALPHA = 0.4
 LEGEND_HANDLE_TEXT_PAD = 0.2
 BAR_ALPHA = 0.85
 BAR_EDGE_COLOR = "black"
-BAR_EDGE_WIDTH = 0.6
+BAR_EDGE_WIDTH = 0.0
 
 # total horizontal width, centered on each policy's tick, that the seed
 # slots are spread across, so dumbbells (or bars) at the same policy don't overlap
