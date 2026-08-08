@@ -23,8 +23,6 @@ SEED_MARKERS = ["o", "s", "^", "D", "v", "P", "X"]
 # colors cycled through for individual seeds, kept consistent across all
 # plots that break data down by seed; extend if more seeds are added
 SEED_COLORS = [
-    "#1f77b4",
-    "#ff7f0e",
     "#2ca02c",
     "#d62728",
     "#9467bd",
