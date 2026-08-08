@@ -1,11 +1,15 @@
 import os
 
-from batch_evaluator import BatchEvaluator
-from config import POLICY_TYPES, SEEDS
+from batch_evaluator import BatchEvaluator, make_fixed_sim_variant_resolver
+from config import POLICY_TYPES, SEEDS, STIFFNESS_VARIANTS
 from reach_sim_vs_real_evaluator import ReachSimVsRealEvaluator
 
 BASE_DIR = "../../../../doc/rosbags/reach_policy_runs"
 TARGET_TCP_POS = [0.35, -0.28, 0.7]
+
+# the controller-gain comparison always compares against the normal-gain
+# sim run, since only the robot's controller gains change between variants
+STIFFNESS_SIM_REFERENCE_VARIANT = "both"
 
 
 def evaluate_everything() -> None:
@@ -30,9 +34,20 @@ def evaluate_everything() -> None:
             full_results, mean_squared_gap, output_path, x_limit=shared_x_limit
         )
 
-    print("generating aggregated batch plots...")
-    batch_evaluator = BatchEvaluator(BASE_DIR, TARGET_TCP_POS)
-    batch_evaluator.evaluate()
+    print("generating aggregated policy-type batch plots...")
+    policy_batch_evaluator = BatchEvaluator(BASE_DIR, TARGET_TCP_POS, POLICY_TYPES)
+    policy_batch_evaluator.evaluate("trajectory_gap.pdf", "combined_time_metrics.pdf")
+
+    print("generating aggregated controller-gain batch plots...")
+    stiffness_batch_evaluator = BatchEvaluator(
+        BASE_DIR,
+        TARGET_TCP_POS,
+        STIFFNESS_VARIANTS,
+        make_fixed_sim_variant_resolver(STIFFNESS_SIM_REFERENCE_VARIANT),
+    )
+    stiffness_batch_evaluator.evaluate(
+        "trajectory_gap_stiffness.pdf", "combined_time_metrics_stiffness.pdf"
+    )
 
 
 def _compute_all_pairs() -> dict[
