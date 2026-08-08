@@ -14,7 +14,7 @@ THIN_LINE_ALPHA = 0.4
 GROUP_OFFSET = 0.2
 LEGEND_HANDLE_TEXT_PAD = 0.0
 
-ROLE_DISPLAY_NAMES = {"sim": "Simulation", "real": "Robot"}
+ROLE_DISPLAY_NAMES = {"sim": "simulation", "real": "robot"}
 
 
 class BatchPlotter:
@@ -77,9 +77,12 @@ class BatchPlotter:
         data: dict[str, dict[str, dict[int, float]]],
         ylabel: str,
         output_path: str,
+        y_limits: tuple[float, float] | None = None,
     ) -> None:
         """plot metrics with scattered seeds grouped by sim and real per policy and connected by thin lines;
-        seed identity is encoded by marker shape, sim/real by color"""
+        seed identity is encoded by marker shape, sim/real by color. If
+        `y_limits` is given, the y-axis is fixed to it instead of being
+        auto-scaled, so multiple plots can share the same y-axis"""
         fig, ax = plt.subplots(1, 1, figsize=(12, 6))
         policies = list(data.keys())
         x_positions = np.arange(len(policies))
@@ -162,6 +165,8 @@ class BatchPlotter:
         ax.set_xticklabels([format_policy_name(p) for p in policies])
         ax.set_ylabel(ylabel)
         ax.grid(True, axis="y", linestyle="--", alpha=0.6)
+        if y_limits is not None:
+            ax.set_ylim(*y_limits)
 
         domain_legend = ax.legend(
             handles=role_legend_handles,

@@ -21,21 +21,44 @@ class ReachSimVsRealEvaluator:
         self._kpi_calculator = ReachKpiCalculator(target_tcp_pose)
         self._plotter = ReachPlotter()
 
-    def evaluate(self, output_path: str) -> None:
-        """run the full sim-vs-real comparison and write the plot to
-        output_path, printing a KPI summary table to stdout"""
-        kpi_results = self._calculate_kpis_per_bag()
-        if not kpi_results:
+    def evaluate(self, output_path: str, x_limit: float | None = None) -> None:
+        """run the full sim-vs-real comparison for this pair, write the plot
+        to output_path, and print a KPI summary table to stdout. If
+        `x_limit` is given, the plot's x-axis is fixed to it instead of this
+        pair's own end time, allowing callers to align several plots to a
+        shared scale"""
+        plot_results, mean_squared_gap = self.compute()
+        self.plot(plot_results, mean_squared_gap, output_path, x_limit)
+
+    def plot(
+        self,
+        plot_results: dict,
+        mean_squared_gap: float | None,
+        output_path: str,
+        x_limit: float | None = None,
+    ) -> None:
+        """plot and print the summary table for already-computed results, so
+        callers that need to inspect results (e.g. to align x-limits across
+        several pairs) don't have to call compute() twice"""
+        if not plot_results:
             print("warning: no data extracted for either bag, nothing to plot")
             return
 
-        common_end_time = max(r["own_end_time"] for r in kpi_results.values())
-        plot_results = self._crop_to_common_window(kpi_results, common_end_time)
-
-        self._plotter.plot(plot_results, output_path)
-
-        mean_squared_gap = self._calculate_mean_squared_gap(plot_results)
+        self._plotter.plot(plot_results, output_path, x_limit)
         self._plotter.print_summary_table(plot_results, mean_squared_gap)
+
+    def compute(self) -> tuple[dict, float | None]:
+        """read both bags and calculate KPIs, returning full (uncropped)
+        per-bag results for plotting alongside the mean squared gap. The gap
+        is calculated on a shared time window internally, but the returned
+        plot_results retain each run's full duration so the plot is never
+        truncated"""
+        kpi_results = self._calculate_kpis_per_bag()
+        if not kpi_results:
+            return {}, None
+
+        mean_squared_gap = self._calculate_mean_squared_gap(kpi_results)
+        return kpi_results, mean_squared_gap
 
     def _calculate_kpis_per_bag(self) -> dict:
         """read each bag and calculate its KPIs, skipping bags with no data
@@ -56,32 +79,39 @@ class ReachSimVsRealEvaluator:
             kpi_results[role] = kpi_result
         return kpi_results
 
+    def _calculate_mean_squared_gap(self, kpi_results: dict) -> float | None:
+        """calculate the mean squared gap between sim and real over their
+        shared time window, if both are present. This crops internally for
+        the calculation only; it does not affect the (uncropped) data used
+        for plotting"""
+        if "sim" not in kpi_results or "real" not in kpi_results:
+            return None
+
+        common_end_time = max(r["own_end_time"] for r in kpi_results.values())
+        cropped = self._crop_to_common_window(kpi_results, common_end_time)
+
+        return self._kpi_calculator.calculate_mean_squared_gap(
+            cropped["sim"]["timestamps"],
+            cropped["sim"]["l2_distances"],
+            cropped["real"]["timestamps"],
+            cropped["real"]["l2_distances"],
+        )
+
     def _crop_to_common_window(self, kpi_results: dict, common_end_time: float) -> dict:
-        """crop every bag's cropped data to the same shared end time, so
-        sim and real are directly comparable in the plot and gap calculation"""
-        plot_results = {}
+        """crop every bag's cropped data to the same shared end time, used
+        only for the gap calculation, so sim and real are directly
+        comparable over an overlapping window"""
+        cropped_results = {}
         for role, kpi_result in kpi_results.items():
             timestamps, positions, l2_distances = (
                 self._kpi_calculator.crop_to_common_window(
                     kpi_result["timestamps"], kpi_result["positions"], common_end_time
                 )
             )
-            plot_results[role] = {
+            cropped_results[role] = {
                 **kpi_result,
                 "timestamps": timestamps,
                 "positions": positions,
                 "l2_distances": l2_distances,
             }
-        return plot_results
-
-    def _calculate_mean_squared_gap(self, plot_results: dict) -> float | None:
-        """calculate the mean squared gap between sim and real, if both are
-        present"""
-        if "sim" not in plot_results or "real" not in plot_results:
-            return None
-        return self._kpi_calculator.calculate_mean_squared_gap(
-            plot_results["sim"]["timestamps"],
-            plot_results["sim"]["l2_distances"],
-            plot_results["real"]["timestamps"],
-            plot_results["real"]["l2_distances"],
-        )
+        return cropped_results

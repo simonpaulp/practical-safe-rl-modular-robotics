@@ -40,13 +40,39 @@ class BatchEvaluator:
                         "real_approach_time"
                     ]
 
+        shared_y_limits = self._determine_shared_y_limits(
+            time_to_goal_data, approach_time_data
+        )
+
         self._plotter.plot_grouped_scatter(
-            time_to_goal_data, "Time to Goal [s]", "time_to_goal.pdf"
+            time_to_goal_data, "Time to Goal [s]", "time_to_goal.pdf", shared_y_limits
         )
         self._plotter.plot_grouped_scatter(
-            approach_time_data, "Time to Goal Region [s]", "approach_time.pdf"
+            approach_time_data,
+            "Time to Goal Region [s]",
+            "approach_time.pdf",
+            shared_y_limits,
         )
         self._plotter.plot_gap_lines(gaps, "trajectory_gap.pdf")
+
+    def _determine_shared_y_limits(
+        self,
+        time_to_goal_data: dict[str, dict[str, dict[int, float]]],
+        approach_time_data: dict[str, dict[str, dict[int, float]]],
+    ) -> tuple[float, float] | None:
+        """determine the (min, max) y-limits spanning both timing datasets,
+        so the time-to-goal and approach-time plots share the same y-axis
+        scale; returns None if neither dataset contains any values"""
+        all_values = [
+            value
+            for dataset in (time_to_goal_data, approach_time_data)
+            for policy_data in dataset.values()
+            for role_data in policy_data.values()
+            for value in role_data.values()
+        ]
+        if not all_values:
+            return None
+        return min(all_values), max(all_values)
 
     def _calculate_metrics_for_run(self, seed: int, policy: str) -> dict | None:
         """calculate time to goal, approach time, and gap for a specific seed and policy pair"""

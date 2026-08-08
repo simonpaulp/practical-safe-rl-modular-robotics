@@ -10,14 +10,18 @@ class ReachPlotter:
     """Plots L2-distance-to-target curves for one or more labeled runs and
     prints a summary table of their KPIs."""
 
-    def plot(self, results: dict, output_path: str) -> None:
+    def plot(
+        self, results: dict, output_path: str, x_limit: float | None = None
+    ) -> None:
         """Plot the L2 distance to target over time for each entry in
         `results` and save the figure to `output_path`. Each value in
         `results` must contain "label", "timestamps" and "l2_distances".
+        If `x_limit` is given, the x-axis is fixed to [0, x_limit] instead
+        of the plot's own end time, so multiple plots can share a scale.
         """
         fig, ax = plt.subplots(1, 1, figsize=(10, 5))
 
-        common_end_time = max(r["timestamps"][-1] for r in results.values())
+        own_end_time = max(r["timestamps"][-1] for r in results.values())
         for result in results.values():
             ax.plot(
                 result["timestamps"],
@@ -26,7 +30,7 @@ class ReachPlotter:
                 linewidth=2,
             )
 
-        ax.set_xlim(0, common_end_time)
+        ax.set_xlim(0, x_limit if x_limit is not None else own_end_time)
         ax.set_xlabel(r"$t$ [s]")
         ax.set_ylabel(r"distance [m]", labelpad=15)
         ax.tick_params(axis="both")
