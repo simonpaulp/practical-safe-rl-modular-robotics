@@ -113,6 +113,16 @@ class BatchPlotter:
                     zorder=2,
                 )
 
+                ax.scatter(
+                    seed_x,
+                    seed_y,
+                    color=colors[role],
+                    marker=get_seed_marker(seed),
+                    alpha=SCATTER_ALPHA,
+                    zorder=3,
+                    s=50,
+                )
+
                 if not role_added_to_legend:
                     role_legend_handles.append(
                         plt.Line2D(
