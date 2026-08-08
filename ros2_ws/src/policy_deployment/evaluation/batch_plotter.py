@@ -1,7 +1,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-from config import apply_plot_style, format_policy_name, get_seed_marker
+from config import apply_plot_style, format_policy_name, get_seed_color, get_seed_marker
 
 apply_plot_style()
 
@@ -10,11 +10,18 @@ LINE_WIDTH = 1.5
 DUMBBELL_LINE_WIDTH = 1
 MARKER_SIZE = 8
 LINE_ALPHA = 0.4
-LEGEND_HANDLE_TEXT_PAD = 0.0
+LEGEND_HANDLE_TEXT_PAD = 0.2
+BAR_ALPHA = 0.85
+BAR_EDGE_COLOR = "black"
+BAR_EDGE_WIDTH = 0.6
 
 # total horizontal width, centered on each policy's tick, that the seed
-# slots are spread across, so dumbbells at the same policy don't overlap
+# slots are spread across, so dumbbells (or bars) at the same policy don't overlap
 SLOT_CLUSTER_WIDTH = 0.15
+
+# fraction of SLOT_CLUSTER_WIDTH's per-seed slot spacing used as each bar's
+# width, leaving a visible gap between adjacent seed bars within a group
+BAR_WIDTH_FRACTION = 0.8
 
 ROLE_DISPLAY_NAMES = {"sim": "simulation", "real": "robot"}
 ROLE_COLORS = {"real": "#1f77b4", "sim": "#ff7f0e"}
@@ -35,49 +42,50 @@ class BatchPlotter:
     def plot_gap_lines(
         self, policy_gaps: dict[str, dict[int, float]], output_path: str
     ) -> None:
-        """plot trajectory gaps connecting individual seeds across policies with lines"""
+        """plot trajectory gaps as grouped bars, one group per policy (or
+        controller-gain variant) and one bar per seed within each group;
+        policies/variants are categorical, so bars avoid implying an
+        ordinal or linear relationship between them, unlike connecting
+        lines would"""
         fig, ax = plt.subplots(1, 1, figsize=(10, 6))
 
         policies = list(policy_gaps.keys())
-        positions = np.arange(len(policies))
+        group_positions = np.arange(len(policies))
 
         all_seeds = set()
         for gaps_by_seed in policy_gaps.values():
             all_seeds.update(gaps_by_seed.keys())
-
         sorted_seeds = sorted(list(all_seeds))
 
-        for seed in sorted_seeds:
-            seed_positions = []
-            seed_values = []
+        slot_offsets = self._compute_slot_offsets(len(sorted_seeds))
+        bar_width = self._compute_bar_width(len(sorted_seeds))
+
+        for seed, slot_offset in zip(sorted_seeds, slot_offsets):
+            bar_positions = []
+            bar_values = []
             for i, policy in enumerate(policies):
                 if seed in policy_gaps[policy]:
-                    seed_positions.append(positions[i])
-                    seed_values.append(policy_gaps[policy][seed])
+                    bar_positions.append(group_positions[i] + slot_offset)
+                    bar_values.append(policy_gaps[policy][seed])
 
-            if seed_values:
-                ax.plot(
-                    seed_positions,
-                    seed_values,
-                    linewidth=LINE_WIDTH,
-                    alpha=LINE_ALPHA,
+            if bar_values:
+                ax.bar(
+                    bar_positions,
+                    bar_values,
+                    width=bar_width,
+                    color=get_seed_color(seed),
+                    alpha=BAR_ALPHA,
+                    edgecolor=BAR_EDGE_COLOR,
+                    linewidth=BAR_EDGE_WIDTH,
                     zorder=2,
-                )
-
-                ax.scatter(
-                    seed_positions,
-                    seed_values,
-                    marker=get_seed_marker(seed),
-                    s=MARKER_SIZE**2,
-                    alpha=SCATTER_ALPHA,
-                    zorder=3,
                     label=f"{seed}",
                 )
 
-        ax.set_xticks(positions)
+        ax.set_xticks(group_positions)
         ax.set_xticklabels([format_policy_name(p) for p in policies])
         ax.set_ylabel(r"$C_{\mathrm{gap}}$ [$m^2$]")
         ax.grid(True, axis="y", linestyle="--", alpha=0.6)
+        ax.set_axisbelow(True)
 
         legend = ax.legend(
             title="Seeds",
@@ -251,10 +259,19 @@ class BatchPlotter:
     def _compute_slot_offsets(self, slot_count: int) -> list[float]:
         """return `slot_count` evenly spaced x-offsets centered on 0 and
         spread across SLOT_CLUSTER_WIDTH, one per seed, so every seed's
-        dumbbell gets its own x position within a policy's cluster and none
-        of them overlap"""
+        dumbbell or bar gets its own x position within a policy's cluster
+        and none of them overlap"""
         if slot_count == 1:
             return [0.0]
         return list(
             np.linspace(-SLOT_CLUSTER_WIDTH / 2, SLOT_CLUSTER_WIDTH / 2, slot_count)
         )
+
+    def _compute_bar_width(self, slot_count: int) -> float:
+        """return the bar width for a group of `slot_count` seed bars, sized
+        as a fraction of the spacing between adjacent seed slots so bars
+        within a group have a visible gap between them"""
+        if slot_count == 1:
+            return SLOT_CLUSTER_WIDTH * BAR_WIDTH_FRACTION
+        slot_spacing = SLOT_CLUSTER_WIDTH / (slot_count - 1)
+        return slot_spacing * BAR_WIDTH_FRACTION
