@@ -56,7 +56,7 @@ class BatchPlotter:
 
         ax.set_xticks(positions)
         ax.set_xticklabels([format_policy_name(p) for p in policies])
-        ax.set_ylabel(r"Mean Squared Gap [$m^2$]")
+        ax.set_ylabel(r"mean squared gap [$m^2$]")
         ax.grid(True, axis="y", linestyle="--", alpha=0.6)
 
         legend = ax.legend(

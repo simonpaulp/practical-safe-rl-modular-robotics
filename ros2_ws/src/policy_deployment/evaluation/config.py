@@ -4,10 +4,10 @@ POLICY_TYPES = ["neither", "noise_only", "dr_only", "both"]
 SEEDS = [1, 2, 3]
 
 POLICY_DISPLAY_NAMES = {
-    "neither": "neither",
-    "noise_only": "NI only",
-    "dr_only": "DR only",
-    "both": "both",
+    "neither": "Raw",
+    "noise_only": "NI",
+    "dr_only": "DR",
+    "both": "DR + NI",
 }
 
 # markers cycled through for individual seeds in scatter plots; extend if more seeds are added
