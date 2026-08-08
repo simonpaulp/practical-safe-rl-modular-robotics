@@ -53,26 +53,43 @@ def evaluate_everything() -> None:
 def _compute_all_pairs() -> dict[
     str, tuple[ReachSimVsRealEvaluator, dict, float | None]
 ]:
-    """construct and run compute() for every seed/policy pair that has both
+    """construct and run compute() for every seed/variant pair that has both
     a sim and a real bag file, keyed by its output plot path; computing
     upfront (instead of at plot time) lets the shared x-limit be determined
     before any plot is drawn without reading each bag twice"""
     computed_results = {}
+    comparisons = []
 
     for policy in POLICY_TYPES:
+        comparisons.append((policy, policy, policy))
+
+    for stiffness in STIFFNESS_VARIANTS:
+        if stiffness == "both":
+            continue
+        comparisons.append((STIFFNESS_SIM_REFERENCE_VARIANT, stiffness, stiffness))
+
+    for sim_variant, real_variant, output_prefix in comparisons:
         for seed in SEEDS:
             sim_path = os.path.join(
-                BASE_DIR, f"seed_{seed}", "sim", policy, "reach_policy_run_sim_0.mcap"
+                BASE_DIR,
+                f"seed_{seed}",
+                "sim",
+                sim_variant,
+                "reach_policy_run_sim_0.mcap",
             )
             real_path = os.path.join(
-                BASE_DIR, f"seed_{seed}", "robot", policy, "reach_policy_run_0.mcap"
+                BASE_DIR,
+                f"seed_{seed}",
+                "robot",
+                real_variant,
+                "reach_policy_run_0.mcap",
             )
 
             if not os.path.exists(sim_path) or not os.path.exists(real_path):
                 continue
 
-            sim_bagfile = (sim_path, f"simulation ({policy}, seed {seed})")
-            robot_bagfile = (real_path, f"robot ({policy}, seed {seed})")
+            sim_bagfile = (sim_path, f"simulation ({sim_variant}, seed {seed})")
+            robot_bagfile = (real_path, f"robot ({real_variant}, seed {seed})")
 
             evaluator = ReachSimVsRealEvaluator(
                 sim_bagfile, robot_bagfile, TARGET_TCP_POS
@@ -83,7 +100,7 @@ def _compute_all_pairs() -> dict[
             except ValueError:
                 continue
 
-            output_path = f"trajectory_{policy}_seed_{seed}.pdf"
+            output_path = f"trajectory_{output_prefix}_seed_{seed}.pdf"
             computed_results[output_path] = (evaluator, full_results, mean_squared_gap)
 
     return computed_results
