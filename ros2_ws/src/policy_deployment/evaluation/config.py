@@ -7,7 +7,7 @@ POLICY_DISPLAY_NAMES = {
     "neither": "Raw",
     "noise_only": "NI",
     "dr_only": "DR",
-    "both": "DR + NI",
+    "both": "DR & NI",
 }
 
 # markers cycled through for individual seeds in scatter plots; extend if more seeds are added
