@@ -12,6 +12,9 @@ MARKER_SIZE = 8
 LINE_ALPHA = 0.8
 THIN_LINE_ALPHA = 0.4
 GROUP_OFFSET = 0.2
+LEGEND_HANDLE_TEXT_PAD = 0.0
+
+ROLE_DISPLAY_NAMES = {"sim": "Simulation", "real": "Robot"}
 
 
 class BatchPlotter:
@@ -56,9 +59,16 @@ class BatchPlotter:
         ax.set_ylabel(r"Mean Squared Gap [$m^2$]")
         ax.grid(True, axis="y", linestyle="--", alpha=0.6)
 
-        ax.legend(title="Seeds", bbox_to_anchor=(1.05, 1), loc="upper left")
+        legend = ax.legend(
+            title="Seeds",
+            bbox_to_anchor=(1.05, 1),
+            loc="upper left",
+            handletextpad=LEGEND_HANDLE_TEXT_PAD,
+        )
 
-        fig.savefig(output_path, dpi=300, bbox_inches="tight")
+        fig.savefig(
+            output_path, dpi=300, bbox_inches="tight", bbox_extra_artists=(legend,)
+        )
         plt.close(fig)
         print(f"saved trajectory gap plot to {output_path}")
 
@@ -131,7 +141,7 @@ class BatchPlotter:
                             color=colors[role],
                             marker="o",
                             linestyle="",
-                            label=role.capitalize(),
+                            label=ROLE_DISPLAY_NAMES[role],
                         )
                     )
                     role_added_to_legend = True
@@ -158,15 +168,22 @@ class BatchPlotter:
             title="Domain",
             bbox_to_anchor=(1.05, 1),
             loc="upper left",
+            handletextpad=LEGEND_HANDLE_TEXT_PAD,
         )
         ax.add_artist(domain_legend)
-        ax.legend(
+        seed_legend = ax.legend(
             handles=seed_legend_handles,
             title="Seeds",
             bbox_to_anchor=(1.05, 0.6),
             loc="upper left",
+            handletextpad=LEGEND_HANDLE_TEXT_PAD,
         )
 
-        fig.savefig(output_path, dpi=300, bbox_inches="tight")
+        fig.savefig(
+            output_path,
+            dpi=300,
+            bbox_inches="tight",
+            bbox_extra_artists=(domain_legend, seed_legend),
+        )
         plt.close(fig)
         print(f"saved grouped scatter plot to {output_path}")
