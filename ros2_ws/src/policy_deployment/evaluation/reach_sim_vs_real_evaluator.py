@@ -25,10 +25,21 @@ class ReachSimVsRealEvaluator:
         """run the full sim-vs-real comparison for this pair, write the plot
         to output_path, and print a KPI summary table to stdout. If
         `x_limit` is given, the plot's x-axis is fixed to it instead of this
-        pair's own end time, allowing callers to align several plots to a
-        shared scale"""
+        pair's own functional end time, allowing callers to align several
+        plots to a shared scale"""
         plot_results, mean_squared_gap = self.compute()
+        if x_limit is None:
+            x_limit = self._determine_own_x_limit(plot_results)
         self.plot(plot_results, mean_squared_gap, output_path, x_limit)
+
+    def _determine_own_x_limit(self, plot_results: dict) -> float | None:
+        """return the longest functional end time (own_end_time) across this
+        pair's results, so the plot's x-axis isn't stretched by an idle
+        post-goal recording tail; returns None if there are no results"""
+        if not plot_results:
+            return None
+        x_limit = max(r["own_end_time"] for r in plot_results.values()) + 0.5
+        return x_limit
 
     def plot(
         self,
