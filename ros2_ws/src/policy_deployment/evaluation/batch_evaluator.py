@@ -45,11 +45,14 @@ class BatchEvaluator:
         )
 
         self._plotter.plot_grouped_scatter(
-            time_to_goal_data, "Time to Goal [s]", "time_to_goal.pdf", shared_y_limits
+            time_to_goal_data,
+            r"$t_{\mathrm{c}}$ [s]",
+            "time_to_goal.pdf",
+            shared_y_limits,
         )
         self._plotter.plot_grouped_scatter(
             approach_time_data,
-            "Time to Goal Region [s]",
+            r"$t_{\mathrm{B}}$ [s]",
             "approach_time.pdf",
             shared_y_limits,
         )

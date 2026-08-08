@@ -5,13 +5,11 @@ from config import apply_plot_style, format_policy_name, get_seed_marker
 
 apply_plot_style()
 
-SCATTER_ALPHA = 0.7
-LINE_WIDTH = 2
-THIN_LINE_WIDTH = 1
+SCATTER_ALPHA = 0.8
+LINE_WIDTH = 1
 MARKER_SIZE = 8
-LINE_ALPHA = 0.8
-THIN_LINE_ALPHA = 0.4
-GROUP_OFFSET = 0.2
+LINE_ALPHA = 0.4
+GROUP_OFFSET = 0.0
 LEGEND_HANDLE_TEXT_PAD = 0.0
 
 ROLE_DISPLAY_NAMES = {"sim": "simulation", "real": "robot"}
@@ -47,16 +45,24 @@ class BatchPlotter:
                 ax.plot(
                     seed_positions,
                     seed_values,
-                    marker=get_seed_marker(seed),
                     linewidth=LINE_WIDTH,
-                    markersize=MARKER_SIZE,
                     alpha=LINE_ALPHA,
+                    zorder=2,
+                )
+
+                ax.scatter(
+                    seed_positions,
+                    seed_values,
+                    marker=get_seed_marker(seed),
+                    s=MARKER_SIZE**2,
+                    alpha=SCATTER_ALPHA,
+                    zorder=3,
                     label=f"{seed}",
                 )
 
         ax.set_xticks(positions)
         ax.set_xticklabels([format_policy_name(p) for p in policies])
-        ax.set_ylabel(r"mean squared gap [$m^2$]")
+        ax.set_ylabel(r"$C_{\mathrm{gap}}$ [$m^2$]")
         ax.grid(True, axis="y", linestyle="--", alpha=0.6)
 
         legend = ax.legend(
@@ -121,8 +127,8 @@ class BatchPlotter:
                     seed_x,
                     seed_y,
                     color=colors[role],
-                    alpha=THIN_LINE_ALPHA,
-                    linewidth=THIN_LINE_WIDTH,
+                    alpha=LINE_ALPHA,
+                    linewidth=LINE_WIDTH,
                     zorder=2,
                 )
 
