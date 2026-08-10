@@ -11,6 +11,8 @@ into MuJoCo/MJX simulation scenes for RL training.
 `ros2_control` stack and invokes controllers to control the RobCo robot.
 - **`ros2_ws/src/signal_publisher/`**: ROS2 package for publishing
 configurable signal profiles to robot command topics for testing and debugging.
+- **`ros2_ws/src/policy_deployment/`**: ROS2 package for deploying and
+evaluating the performance of a reach policy.
 
 The required documentation for the practical course can be found inside
 **`doc/`**. This includes a report and a poster.
@@ -164,7 +166,23 @@ robot's ROS interface is active.
 If this is given, a policy can be deployed to the robot with:
 
 ```bash
-ros2 run policy_deployment policy_wrapper.py
+ros2 launch policy_deployment record_policy_run.launch.py
+```
+
+This automatically records a ROS bag into `ros2_ws/bags/`.
+Inside there, different runs can be compared visually by running the
+the following inside the `ros2_ws/bags/` directory:
+
+```bash
+uv run trajectory_comparer.py
+```
+
+For a more sophisticated analysis between trajectories, adapt the filepaths
+inside `evaluate_sim_real_pair.py` to the bags interest run the following
+inside `ros2_ws/src/policy_deployment/evaluation/`:
+
+```bash
+uv run evaluate.py
 ```
 
 ### Testing a deployed policy in a Model-in-the-loop environment
@@ -174,7 +192,7 @@ properly a ROS-mujoco bridge can be used to test the imported checkpoint on a
 single robot:
 
 ```bash
-ros2 launch policy_deployment mujoco_sim2real.launch.py
+ros2 launch policy_deployment record_policy_run_in_sim.launch.py
 ```
 
 ## Contributing
