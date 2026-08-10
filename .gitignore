@@ -341,15 +341,23 @@ TSWLatexianTemp*
 sim2real-robco/.venv
 sim2real-robco/converted_xacro_files
 
+# Python compiled files
+*.pyc
+
 # ROS2
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
-ros2_ws/bag_files
+ros2_ws/bags/*
+!ros2_ws/bags/trajectory_comparer.py
+
+# Plots
+ros2_ws/src/policy_deployment/evaluation/*.pdf
 
 # external packages
 ros2_ws/src/robco_ros2
 ros2_ws/src/crisp_controllers
+ros2_ws/src/practical-safe-rl-modular-robotics_ss26_t1
 
 # Gitdigest
 digest.txt

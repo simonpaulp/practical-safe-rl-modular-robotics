@@ -1,0 +1,33 @@
+{
+  "command": [
+    "uv",
+    "run",
+    "train-jax-ppo",
+    "--env_name",
+    "RobcoReach",
+    "--impl",
+    "warp",
+    "--use_wandb",
+    "--wandb_project",
+    "robco_reach",
+    "--seed",
+    "1",
+    "--suffix",
+    "ablation_noise_only_seed1",
+    "--num_videos",
+    "0",
+    "--norecord_eval_videos",
+    "--logdir",
+    "/u/halle/kordl/home_at/Documents/dev/mujoco_playground/ablations/robco_reach_20260725/training_logs",
+    "--nodomain_randomization",
+    "--playground_config_overrides",
+    "{\"sim2real_config.disturbance.enable\": true, \"sim2real_config.enable\": true}"
+  ],
+  "domain_randomization": false,
+  "noise": true,
+  "seed": 1,
+  "source_checkpoint": "/u/halle/kordl/home_at/Documents/dev/mujoco_playground/ablations/robco_reach_20260725/training_logs/RobcoReach-20260725-134427-ablation_noise_only_seed1/checkpoints/000052428800",
+  "source_log_dir": "/u/halle/kordl/home_at/Documents/dev/mujoco_playground/ablations/robco_reach_20260725/training_logs/RobcoReach-20260725-134427-ablation_noise_only_seed1",
+  "variant": "noise_only",
+  "wandb_run_id": "9lvh6hde"
+}

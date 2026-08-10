@@ -10,6 +10,12 @@ For more information, please consult the documentation at https://docs.robco.de.
 -->
 
 <robot name="robco" xmlns:xacro="http://www.ros.org/wiki/xacro">
+	<xacro:arg name="use_mujoco_sim_hardware" default="false" />
+	<xacro:arg name="bridge_host" default="127.0.0.1" />
+	<xacro:arg name="sim_host" default="127.0.0.1" />
+	<xacro:arg name="sim_state_port" default="57570" />
+	<xacro:arg name="sim_command_port" default="57571" />
+
 	<xacro:include filename="$(find robco_description)/urdf/robco_modules.xacro" />
 	<xacro:include filename="$(find robco_description)/urdf/robco.ros2_control.xacro" />
 
@@ -24,14 +30,33 @@ For more information, please consult the documentation at https://docs.robco.de.
 	<xacro:robco_module_0300 name="joint5" next="tool" />
 	<xacro:robco_module_1002 name="tool" />
 
+	<!-- additional tcp placeholder element for correct TCP position -->
+	<link name="tcp"/>
+	<joint name="tool_to_tcp" type="fixed">
+	<origin xyz="0 0 0.178" rpy="0 0 0"/>
+	<parent link="tool"/>
+	<child link="tcp"/>
+	</joint>
 
 	<!-- ros2_control setup for joints defined above -->
 	<ros2_control name="RobcoRobot" type="system">
 		<hardware>
-			<plugin>robco_hardware/RobcoHardware</plugin>
-			<param name="joint_states_topic">/robco_joint_states</param>
-			<param name="joint_commands_topic">/robco_joint_commands</param>
+			<xacro:if value="$(arg use_mujoco_sim_hardware)">
+				<plugin>robco_sim_bridge/RobcoMujocoSystem</plugin>
+				<param name="bridge_host">$(arg bridge_host)</param>
+				<param name="sim_host">$(arg sim_host)</param>
+				<param name="sim_state_port">$(arg sim_state_port)</param>
+				<param name="sim_command_port">$(arg sim_command_port)</param>
+				<param name="effort_limits">246.0,246.0,104.0,104.0,104.0,104.0</param>
+			</xacro:if>
+
+			<xacro:unless value="$(arg use_mujoco_sim_hardware)">
+				<plugin>robco_hardware/RobcoHardware</plugin>
+				<param name="joint_states_topic">/robco_joint_states</param>
+				<param name="joint_commands_topic">/robco_joint_commands</param>
+			</xacro:unless>
 		</hardware>
+
 		<xacro:robco_ros2_control_joint joint_name="joint0" />
 		<xacro:robco_ros2_control_joint joint_name="joint1" />
 		<xacro:robco_ros2_control_joint joint_name="joint2" />

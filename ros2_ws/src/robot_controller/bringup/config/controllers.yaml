@@ -28,7 +28,7 @@ pose_broadcaster:
       - joint4_joint
       - joint5_joint
 
-    end_effector_frame: tool
+    end_effector_frame: tcp
     base_frame: joint0
     publish_frequency: 50.0
 
@@ -42,7 +42,7 @@ twist_broadcaster:
       - joint4_joint
       - joint5_joint
 
-    end_effector_frame: tool
+    end_effector_frame: tcp
     base_frame: joint0
     publish_frequency: 50.0
 
@@ -81,7 +81,7 @@ crisp_controller:
       - joint4_joint
       - joint5_joint
 
-    end_effector_frame: tool
+    end_effector_frame: tcp
     base_frame: joint0
 
     # true: use operational space control
@@ -98,7 +98,7 @@ crisp_controller:
       k_rot_z: 0.0
 
     nullspace:
-      stiffness: 4.0
+      stiffness: 1.0
       regularization: 1.0e-6
 
       # use automatic calculation of damping

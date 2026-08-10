@@ -11,6 +11,8 @@ into MuJoCo/MJX simulation scenes for RL training.
 `ros2_control` stack and invokes controllers to control the RobCo robot.
 - **`ros2_ws/src/signal_publisher/`**: ROS2 package for publishing
 configurable signal profiles to robot command topics for testing and debugging.
+- **`ros2_ws/src/policy_deployment/`**: ROS2 package for deploying and
+evaluating the performance of a reach policy.
 
 The required documentation for the practical course can be found inside
 **`doc/`**. This includes a report and a poster.
@@ -25,6 +27,8 @@ The required documentation for the practical course can be found inside
 - [ninja-build](https://ninja-build.org/)
 - [PlotJuggler](https://github.com/facontidavide/PlotJuggler) (optional, for
 testing/debugging)
+- [Weights & Biases](https://wandb.ai/home) (optional, for tracking
+policy training)
 - [pre-commit](https://pre-commit.com/) (for contributing)
 
 ### Installing
@@ -43,16 +47,11 @@ Source the local ROS2 workspace to make all ROS packages available:
 source ros2_ws/install/setup.bash
 ```
 
-If you work inside `sim2real-robco`, activate the virtual environment with:
+If you work inside `sim2real-robco` or want to deploy a policy,
+activate the virtual environment with:
 
 ```bash
 source sim2real-robco/.venv/bin/activate
-```
-
-For contributing, make sure to install pre-commit hooks:
-
-```bash
-pre-commit install
 ```
 
 ## Executing program
@@ -106,7 +105,28 @@ ln -s <REPO_DIR>/converted_xacro_files/<YOUR_XACRO_FILE_NAME> \
   sim2real-robco/third_party/mujoco_playground/mujoco_playground/_src/manipulation/robco_reach/xmls/
 ```
 
-### Deployment on the RobCo robot
+### Training a policy
+
+RL training happens in a fork of the Mujocu Playground repository that is
+tracked as a submodule of this repo.
+
+To train the reach policy there, run:
+
+```bash
+uv run train-jax-ppo --env_name RobcoReach --impl warp
+```
+
+Note that this requires a GPU.
+
+To track training with Weights & Biases, use:
+
+```bash
+uv run train-jax-ppo --env_name RobcoReach --impl warp --use_wandb --wandb_project robco_reach
+```
+
+For further documentation, check out the fork itself.
+
+### Controlling the RobCo robot
 
 To control the RobCo robot, launch the control stack with:
 
@@ -133,6 +153,54 @@ Alternatively, run a signal profile test to validate controller behaviour:
 
 ```bash
 ros2 launch signal_publisher publish_signal.launch.py test_type:=<TEST_TYPE>
+```
+
+### Deploying a policy to the RobCo robot
+
+To set up an RL policy to the robot, copy a checkpoint folder of the policy
+into `ros2_ws/src/policy_deployment/policy_models`.
+
+To prepare deployment, make sure that the control stack is running and the
+robot's ROS interface is active.
+
+If this is given, a policy can be deployed to the robot with:
+
+```bash
+ros2 launch policy_deployment record_policy_run.launch.py
+```
+
+This automatically records a ROS bag into `ros2_ws/bags/`.
+Inside there, different runs can be compared visually by running the
+the following inside the `ros2_ws/bags/` directory:
+
+```bash
+uv run trajectory_comparer.py
+```
+
+For a more sophisticated analysis between trajectories, adapt the filepaths
+inside `evaluate_sim_real_pair.py` to the bags interest run the following
+inside `ros2_ws/src/policy_deployment/evaluation/`:
+
+```bash
+uv run evaluate.py
+```
+
+### Testing a deployed policy in a Model-in-the-loop environment
+
+To verify that policy deployment combined with the control stack is working
+properly a ROS-mujoco bridge can be used to test the imported checkpoint on a
+single robot:
+
+```bash
+ros2 launch policy_deployment record_policy_run_in_sim.launch.py
+```
+
+## Contributing
+
+For contributing, make sure to install pre-commit hooks:
+
+```bash
+pre-commit install
 ```
 
 ## Help

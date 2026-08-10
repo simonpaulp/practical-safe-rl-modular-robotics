@@ -34,6 +34,13 @@ cd ${SCRIPT_DIR}/ros2_ws/src
 
 git clone https://github.com/learnsyslab/crisp_controllers.git || true
 rm -f crisp_controllers/COLCON_IGNORE
+# Required to successfully compile with pinnochio 4.0.0 because upstream crisp has include order issues!
+python3 "${SCRIPT_DIR}/patch_crisp_controllers_for_jazzy_pinocchio.py" "${SCRIPT_DIR}/ros2_ws/src/crisp_controllers"
+
+cd ${SCRIPT_DIR}/ros2_ws/src
+# For connecting mujoco to the ros stack
+git clone git@gitlab.lrz.de:cps-sl/student/practical-safe-rl-modular-robotics_ss26_t1.git -b add-ros2-packages || true
+
 cd ${SCRIPT_DIR}/ros2_ws
 
 set +x
@@ -73,11 +80,11 @@ colcon build --packages-select crisp_controllers \
     "${COLCON_ARGS[@]}" \
     --parallel-workers 1
 
+# prevent rebuild of CRISP
+touch ${SCRIPT_DIR}/ros2_ws/src/crisp_controllers/COLCON_IGNORE
 # then build rest
 colcon build "${COLCON_ARGS[@]}"
 
-# prevent rebuild of CRISP
-touch ${SCRIPT_DIR}/ros2_ws/src/crisp_controllers/COLCON_IGNORE
 echo "Merging compile_commands.json files for IntelliSense..." # colcon produces a separate compile_commands.json for each package
 jq -s 'add' ${SCRIPT_DIR}/ros2_ws/build/*/compile_commands.json > ${SCRIPT_DIR}/ros2_ws/build/compile_commands.json
 
