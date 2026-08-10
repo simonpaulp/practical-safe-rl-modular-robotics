@@ -19,7 +19,7 @@ TCP_POSE_TOPIC = "/current_pose"
 TARGET_POSE_TOPIC = "/target_pose"
 ACTION_TOPIC = "/target_joint"
 
-CHECKPOINT_DIR_NAME = "RobcoReach-20260621-092633-step-000062259200"
+CHECKPOINT_DIR_NAME = "policy_models/both/seed_1"
 
 FREQ_IN_HZ = 100.0
 
