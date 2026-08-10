@@ -91,6 +91,8 @@ First, run the initial setup if not already done:
 ./build-and-run.sh
 ```
 
+The patch script is run automatically and adjusts `#include` order for pinnochio because upstream crisp caused compatibility errors when building with pinnochio 2.0.
+
 Then, copy the converted assets into the playground XML directory:
 
 ```bash
