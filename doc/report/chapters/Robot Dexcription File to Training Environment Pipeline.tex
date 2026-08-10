@@ -1,0 +1,79 @@
+\subsection{Configuration-Dependent Model Generation}
+\label{subsec:model_generation}
+
+The first stage of the model generator converts the active physical robot configuration into a self-contained simulation model and the associated task scenes. The currently active hardware configuration is exposed through the RobCo ROS2 interface and used to construct the corresponding robot description in URDF xacro format according to the official RobCo documentation \cite{robco_ros2}. This makes the simulation setup configuration-dependent instead of being a static file as it is for most robots.
+
+To achieve this configuration-related modularity, URDF and xacro were used as the starting point because they are the standard representation formats in the ROS2 ecosystem. URDF specifies the geometry and kinematic organization of a robot, while xacro is commonly used to keep such robot descriptions modular and maintainable. The generated RobCo xacro description was expanded and converted into a self-contained MuJoCo model using a customizable conversion script.
+
+
+The configuration-dependent model generator converts the RobCo xacro/URDF description into a complete MuJoCo model package, acting as a full model validation rather than a simple file-format converter. Its output is not only a robot MJCF file, but a set of files for obtaining a ready-to-train simulation environment. The script generates a cleaned URDF without any xacro macros, a robot MJCF model for use in MuJoCo and MJX, local mesh files with simplified collision geometry for high-throughput vectorized simulation, visually detailed meshes for inspection in the MuJoCo viewer, and task-specific scenes for visualization, reaching, and camera-based object finding.
+
+The xacro file is first expanded using the standard ROS2 tooling. The resulting URDF is cleaned so that only the robot-relevant structure remains, because RobCo includes other metadata in its template file. The URDF xacro file has to be created based on the module IDs shown by the \texttt{/robco\_robot\_description} topic, because these IDs describe the active configuration of the physical robot. Mesh paths are resolved and rewritten into a local output directory, so the generated MuJoCo model does not depend on the original ROS2 workspace layout. Meshes that are inconvenient for MuJoCo are converted into supported formats, for example by converting ASCII STL files to binary STL. This step was important for reproducibility because the generated model directory can be copied or linked into the MuJoCo Playground fork without manually repairing asset paths.
+
+The converter also extends the robot description files with project-specific hardware that is required for the RL tasks. A gripper, prismatic gripper fingers, touch sites, a TCP site, a wrist-camera mount, and a MuJoCo camera are added automatically based on meshes that we designed in Fusion 360 for the gripper and the respective fingers. This was done because these components are part of the simulation and task interface, despite not being represented in the base RobCo xacro description. For the RobCo joints, separate visual and collision meshes are provided in the official ROS2 repository~\cite{robco_ros2}. For the gripper and fingers, we maintained a visually detailed mesh with a high triangle count and approximated the shape using primitives such as boxes and cylinders for collision meshes in order to maximize RL training throughput. The end-effector and tool geometry received special attention to ensure accuracy of the contact areas because these parts are most relevant for manipulation. The RobCo tool flange did not provide a suitable collision mesh for the desired simulation use case, so a simplified primitive approximation was used instead of relying on the visual mesh.
+
+The model generator validates the compiled MuJoCo model and checks that the actuator order, actuator-joint mapping, and required sensors match the expected interface. The compiled model is checked rather than only inspecting the XML, because the simulator and MJX environments operate on the compiled MuJoCo model.
+
+
+
+\subsection{MuJoCo Playground Environments}
+\label{subsec:mujoco_playground_environments}
+
+The generated scenes were integrated into a fork of MuJoCo Playground. MuJoCo Playground was selected because it provides an existing MJX-based training structure with PPO support, logging, evaluation rollouts, and video generation, while still being lightweight enough to modify directly for a custom robot. This was useful for the project because the main focus was on connecting a generated RobCo model to a reliable training and deployment pipeline, not to build a new RL framework.
+
+Official actuator parameters from the manufacturer are used to set joint position limits, safe command ranges, torque limits, passive damping, friction loss, and reflected motor inertia. In MuJoCo, reflected motor and transmission inertia can be represented through the joint armature. Their respective values are reported in \Cref{tab:actuator_parameters}.
+
+\begin{table}[t]
+    \centering
+    \caption{Key manufacturer actuator parameters used in the generated MuJoCo model.}
+    \label{tab:actuator_parameters}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}lcc@{}}
+        \toprule
+        Parameter
+        & D86-B
+        & \shortstack{D116-C /\\ BD116-C} \\
+        \midrule
+        Hard joint range [rad]
+        & \multicolumn{2}{c}{$[-6.283,\;6.283]$} \\
+
+        Safe command range [rad]
+        & \multicolumn{2}{c}{$[-4.712,\;4.712]$} \\
+
+        Rated torque [N\,m]
+        & 44.5
+        & 116.7 \\
+
+        Peak torque [N\,m]
+        & 104
+        & 246 \\
+
+        Viscous damping [N\,m\,s/rad]
+        & 2
+        & 4 \\
+
+        Coulomb friction [N\,m]
+        & 2
+        & 4 \\
+
+        Reflected motor inertia [kg\,m$^2$]
+        & 0.660
+        & 2.639 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+This improves the physical plausibility of the model, but it should not be interpreted as a complete reproduction of the real torque-control stack. To minimize the Sim-to-Real gap and prepare the policy for deployment on the real robot, we added measures such as domain randomization and noise injection to the RL training stack, which are discussed in \Cref{subsec:reach_policy_training}. The training environments still use MuJoCo PD position actuators to convert the policy action into joint torques, while the more realistic controller path is introduced later through MuJoCo-in-the-loop validation.
+
+A shared RobCo arm base environment class was introduced to avoid duplicating robot-specific setup across future tasks. This shared component loads the generated scene, resolves the relevant joint and actuator IDs, reads the home pose, stores control ranges, and provides helper functions for gripper abstractions and joint control. Task-specific logic such as target sampling, observations, rewards, termination conditions, and domain randomization is kept in separate environment files.
+
+\subsection{MuJoCo-in-the-Loop Validation}
+\label{subsec:mujoco_in_the_loop_validation}
+Before testing on the real robot, two MuJoCo-in-the-loop validation stages were implemented. The first stage uses a lightweight ROS2/MuJoCo bridge. A MuJoCo server runs the generated scene and publishes simulated joint states and the current TCP position over UDP. A ROS2 bridge republishes this information as ROS messages and forwards ROS joint target commands back to MuJoCo. This setup validates the checkpoint loader, ROS2 policy wrapper, topic names, target visualization, observation reconstruction, and basic closed-loop policy behavior before hardware execution. This way, the policy can be tested through the same ROS2 interface that is used for deployment.
+
+However, the first validation stage still uses MuJoCo position actuators internally, so the commanded joint targets are converted to torques by MuJoCo's internal position servos, not by the controller stack used on the real robot. The initial MuJoCo-in-the-loop test verified the policy and ROS communication path, but it did not verify that the controller used during deployment, introduced in Section~\ref{subsec:controller}, would generate suitable torque commands for the same policy targets.
+
+To address this, a second validation stage was added in which the deployment controller is placed in the loop. The MuJoCo server supports an effort mode where the generated arm position actuators are neutralized and joint torques are applied directly through MuJoCo's applied-force buffer.
+
+The controller-in-the-loop setup validates a larger part of the real-world deployment pipeline than direct simulation of the position actuators. This staged validation strategy reduces the risk of deploying unsafe policy/controller interactions directly on the physical robot.

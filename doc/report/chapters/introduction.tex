@@ -1,0 +1,25 @@
+\section{Introduction}
+Reinforcement Learning (RL) policies for robotics are commonly trained in simulation, due to better scalability, speed, and safety compared to training directly on hardware.
+For deployment, the resulting sim-to-real gap, the discrepancy in behavior between simulation and the real system, is a major challenge holding back successful deployment of RL policies in robotics, since discrepancies in actuator dynamics, contact behavior, sensor noise, or controller gains can degrade or invalidate a policy's performance once it leaves simulation.
+
+However, evaluating a sim-to-real gap requires three things to already be in place: a simulation of the robot for training an RL policy, some deployment stack that brings the policy's action onto the robot, and the robot itself. Besides the latter, none of these existed for the RobCo robot prior to this project, leading to the primary goal of our practical course.
+To enable RL research on the RobCo robot, we wanted to build a full sim-to-real pipeline, including a simulation environment and a deployment stack for training policies and running them on the robot.
+With this pipeline in place, we wanted to investigate and quantify the resulting sim-to-real gap.
+For the development of the pipeline, we aimed to make smart architectural decisions that ease integration of an initial implementation while staying modular for future extensions. This also includes dealing with the modularity of the RobCo robot's composition itself.
+To quantify the sim-to-real gap, we chose to train and deploy a reach policy that moves the robot to a desired position in cartesian space.
+Several design choices aim to reduce the resulting sim-to-real gap when deploying to the RobCo robot.
+
+In the following Chapter~\ref{sec:related_work}, related literature around the topic of the sim-to-real gap is briefly reviewed.
+Chapter~\ref{sec:pipeline_design} provides an overview of the complete pipeline and the most important design decisions that were made.
+After that, the individual components are described in more detail in Chapter~\ref{sec:simulation},~\ref{sec:rl_architecture}, and~\ref{sec:policy_deployment}.
+The experiments used to demonstrate the pipeline are introduced in Chapter~\ref{sec:experiments}.
+In Chapter~\ref{sec:sim_to_real_results} and~\ref{sec:discussion}, the results are presented and discussed.
+Our work is concluded in Chapter~\ref{sec:conclusion}.
+Chapter~\ref{sec:future_work} suggests directions of future work.
+
+% Since the base platform can be reconfigured with different links, joints, and end-effectors, it is necessary that the pipeline is easily adaptable to changing configurations of the robot.
+% This is why we implemented a script that takes a robot description file as input and automatically generates a ready-to-train-in environment, so that the pipeline remains usable as the robot configuration changes.
+% On top of this, we set up a ROS2 deployment stack that is able to run trained policies on the real robot. For demonstrating our full sim-to-real pipeline, we trained and deployed a reach policy that moves the tool-center-point (TCP) of the robot to a desired position.
+
+% With our pipeline in place, we investigated the sim-to-real gap. We evaluate a reach policy by comparing rollouts in simulation and on the real robot, using task completion time and tracking error as metrics.
+% By adjusting those, domain randomization, noise injection, and controller gains, we show what influence these measures have on the sim-to-real gap. Our results show that, with standard techniques, the sim-to-real gap is small and the performance in the reach policy task transfers well from simulation to reality.

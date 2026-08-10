@@ -1,0 +1,43 @@
+\section{Conclusion}
+\label{sec:conclusion}
+The sim-to-real pipeline at hand enables training and deploying policies onto the RobCo robot.
+Its functionality is successfully demonstrated using the reach policy.
+The robot can complete a task that was solely learned inside simulation.
+New policies can be trained easily, even in different robot configurations, thanks to the modular fashion of the RL stack.
+The deployment of new policies is also straightforward due to the modular ROS2 node architecture.
+
+The results indicate a sim-to-real gap that is present but small.
+Domain randomization and noise injection individually show inconsistent, seed-dependent effects on the sim-to-real gap and can even widen it for some seeds.
+Only their combination consistently reduces $C_{\mathrm{gap}}$ and the timing gaps across all seeds and yields the lowest variance across seeds on hardware.
+This supports the interpretation that domain randomization and noise injection remove different shortcuts the policy can exploit in simulation, and only unfold their positive effect on the sim-to-real gap when applied together.
+
+The DR \& NI policy further generalizes well to controller gains that lie outside its training range.
+Deviating the controller stiffness by~$\pm50\%$ has almost no effect on the spatial sim-to-real gap and only a small effect on task completion time.
+
+The sim-to-real gap that remains cannot be attributed to overfitting alone, since domain randomization and noise injection do not close it consistently across seeds.
+Instead, it is likely driven by differences between the simulation and the CRISP controller, an imperfect friction model, and duplicate coriolis compensation during fast multi-joint movements.
+
+Since these results are based on a single target TCP position, three training seeds, and only the reach policy, they remain indicators rather than statistically conclusive statements about the sim-to-real gap on the RobCo robot in general.
+
+\section{Future Work}
+\label{sec:future_work}
+Future work can train and deploy more complicated policies that solve tasks that can only be solved with RL.
+For example, the camera-based task can be extended into a staged manipulation approach with object approach, grasping, transport, and release, potentially using privileged simulation information during training through an asymmetric actor-critic setup.
+
+Safety for policy deployment can be explored in two directions.
+One option is training an inherently safe policy, more tightly coupled to constraint-aware control, for example by explicitly limiting joint velocity, torque, workspace motion, and TCP velocity.
+Another option is integrating a safety shield.
+Additionally, coupling the lifetime of the controller and policy wrapper nodes would prevent dangerous fast movements caused by a stale setpoint after a run.
+Regarding codebase improvements, it should be investigated why MuJoCo-in-the-loop control produces heavy oscillations.
+Having this working is useful for validating policies before deploying them onto hardware.
+Further refactoring of the codebase should aim towards more modularity and safety.
+The control stack should be made flexible with respect to the robot's modular composition.
+Policy observation and inference interfaces should be implemented such that the control stack does not have to re-implement them.
+Joint limits and actuator gains should be defined in a single source of truth instead of being duplicated across the RL and deployment stack.
+
+Future work should also aim at closing the sim-to-real gap further.
+The MuJoCo joint-space controller could be extended with the same EMA smoothing equations used by CRISP.
+Training without friction in simulation, analogous to the existing gravity compensation, could be explored once the Coulomb friction parameters of RobCo are reliably converted to the sigmoid friction model used by CRISP.
+Furthermore, the controller model in simulation could be extended with Coriolis compensation matching the compensation performed internally by the RobCo robot. This would reduce the mismatch in closed-loop dynamics between simulation and deployment, particularly during fast multi-joint movements.
+
+Finally, more TCP positions and training seeds should be tested to obtain statistically significant statements about the sim-to-real gap, and slower policies should be deployed and investigated in addition to the reach policy.

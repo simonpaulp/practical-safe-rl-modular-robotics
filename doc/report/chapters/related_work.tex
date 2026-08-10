@@ -1,0 +1,11 @@
+\section{Related Work}
+\label{sec:related_work}
+Researchers have tried to close the sim-to-real gap for years \cite{da2025surveysimtorealmethodsrl}.
+Some of many influential works are presented in the following.
+They also inspired some conceptual decisions that were made during the design of the pipeline and policy training.
+
+Domain randomization was introduced by \cite{tobin2017domainrandomizationtransferringdeep} as a way to close the sim-to-real gap without requiring a highly accurate model of the real system. Instead of matching simulation and reality as closely as possible, physical or visual parameters are randomized during training so that the real world is perceived by the policy as just another variation of the simulated environment. Their original formulation focused on visual domain randomization, randomizing textures, lighting, and camera parameters to transfer vision-based policies from simulation to a real robot.
+
+For control tasks that do not rely on raw visual input, randomizing the simulated system dynamics is more directly relevant than visual appearance. In \cite{Peng_2018}, domain randomization is applied to the dynamics of the simulated system itself, randomizing physical parameters such as mass, damping, and friction, and show that a policy trained under this randomization transfers to a real robot without any additional fine-tuning on hardware. This is conceptually closest to our own approach, since we likewise randomize physically meaningful simulation parameters such as actuator gains, damping, friction, and armature values, rather than visual properties of the scene.
+
+\cite{openai2019solvingrubikscuberobot} combine dynamics randomization with explicit noise injection on observations and actions during training, in addition to randomizing simulation parameters at every episode, and demonstrate that this combination enables transfer to a highly complex real-world manipulation task. This distinction between domain randomization and noise injection as two separate but complementary measures directly motivates our own evaluation. Rather than treating "adding randomization and noise" as a single technique, we investigate their individual and combined contributions to closing the sim-to-real gap through a dedicated ablation, as described in \Cref{subsec:reach_policy_training}.

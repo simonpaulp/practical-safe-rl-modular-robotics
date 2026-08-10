@@ -1,0 +1,155 @@
+\section{Policy Deployment}
+\label{sec:policy_deployment}
+
+\subsection{ROS Environment}
+\label{subsec:ros}
+We select ROS2 as the robot middleware stack due to several distinct advantages~\cite{ros2}.
+It provides a state-of-the-art framework that enables microservice-based software development using individual nodes.
+Furthermore, ROS2 offers a rich ecosystem of integrated debugging tools.
+Our codebase utilizes a modular design in which policy inference and robot control are fully decoupled.
+Consequently, these modules can be exchanged or operated independently.
+Communication between the policy and controller occurs exclusively via ROS2 topics.
+Additionally, RobCo provides a dedicated ROS2 package to control the robot through the \texttt{ros2\_control} framework~\cite{robco_ros2},~\cite{ros2_control}.
+The main decisions shaping the components of the ROS environment are summarized in Table~\ref{tab:policy_deployment_decisions}.
+They are described in more detail in the following sections.
+% TODO: Add picture of rqt graph to visualize ROS environment.
+
+
+
+\subsection{Policy Inference}
+\label{subsec:inference}
+A dedicated deployment package integrates the trained policy into the ROS2 environment.
+This package launches the policy while tracking performance by recording ROS bags and generating corresponding evaluation plots.
+The system loads the policy as a training checkpoint based on a PPO \texttt{network\_config.json} file, making the loading process structure-agnostic.
+This checkpoint reconstruction approach follows the official Brax codebase method, and its correctness was verified by comparing generated deployment actions against actions from the training environment~\cite{brax}.
+Before inference can begin, the policy loader validates the observation shape according to \Cref{eq:observation}.
+
+The policy is wrapped inside the \texttt{PolicyWrapper} ROS2 node and is just-in-time compiled using JAX~\cite{jax}.
+For the reach policy, the target TCP position $x_{\mathrm{desired}}$ is received via a ROS2 action interface.
+This action interface provides clearer semantics than a topic, as the reach policy does not support time-dependent target TCP positions.
+Once the action is called, policy inference begins, and the action reports success after reaching $x_{\mathrm{desired}}$ within a small margin~$\epsilon$.
+
+The policy node receives the current joint states $q$ and current TCP position $x_{\mathrm{tcp}}$ to build the observation vector.
+Observation normalization is performed identically to the simulation environment.
+Similarly to MuJoCo Playground, the desired joint-space setpoint $q_{\mathrm{target}}$ is constructed from policy action $a$ according to \Cref{eq:joint_setpoints}.
+To prevent state mismatches and unforeseen behavior, messages with missing joints or invalid position and velocity entry order are rejected.
+Policy inference runs at~\SI{100}{\hertz} and samples actions deterministically.
+The target joint setpoints $q_{\mathrm{target}}$ are published to the controller via a ROS2 topic.
+
+\subsection{Controller}
+\label{subsec:controller}
+An extended joint-space PD controller translates target joint setpoints $q_{\mathrm{target}}$ into a torque control signal $\tau_{\mathrm{control}}$.
+Controlling the robot in joint space simplifies the control task by avoiding singularities during inverse kinematics.
+Furthermore, differing nullspace behaviors between simulation and deployment can widen the sim-to-real gap.
+Choosing a PD controller for joint space control resembles a state-of-the-art approach sim-to-real~\cite{bronars2026tunelearncontrollergains, pmlr-v164-rudin22a}.
+In our case, the robot compensates gravity and coriolis forces internally.
+This creates the simplified system dynamics
+\begin{equation}
+\label{eq:robot_control_law}
+\begin{aligned}
+    \tau_{\mathrm{robot}}
+    &= M(q)\ddot{q}
+       + C(q,\dot{q})\dot{q}
+       + G(q), \\
+    C(q,\dot{q})\dot{q}
+    &= 0 \quad
+       \text{(compensated by } \tau_{\mathrm{coriolis}}\text{)}, \\
+    G(q)
+    &= 0 \quad
+       \text{(compensated by } \tau_{\mathrm{gravity}}\text{)}, \\
+    \tau_{\mathrm{control}}
+    &= M(q)\ddot{q}.
+\end{aligned}
+\end{equation}
+making PD control a sound approach.
+
+We implement the controller using CRISP, a family of compliant ROS2 controllers compatible with the \texttt{ros2\_control} framework~\cite{crisp}.
+Because CRISP lacks a native joint-space PD controller, we adapt its Cartesian impedance controller by setting Cartesian stiffness to zero and setting the nullspace projection to \texttt{None}.
+These adjustments allow direct joint control, turning the Cartesian impedance controller into a joint-space controller with stiffness $K_n w$ as the proportional gain and damping $2\sqrt{K_n w}$ as the derivative gain.
+$w$ describes the global stiffness while $K_n$ provides per-joint scaling.
+The output torque signal $\tau_{\mathrm{control}}$ is transmitted to the robot at~\SI{1}{\kilo\hertz}.
+
+CRISP was selected because it handles low-frequency control inputs while outputting smooth torques.
+This capability is critical for policies running at low inference rates, such as the vision model in Section~\ref{subsec:pick_and_place_task}.
+Smoothing is achieved through sequential filtering steps.
+First, the target joint setpoint $q_{\mathrm{target}}$ is converted into a smoothed reference setpoint $q_{\mathrm{ref}}$ via
+\begin{equation}
+    q_{\mathrm{ref},t} = \alpha_{q_{\mathrm{ref}}} q_{\mathrm{target},t} + (1-\alpha_{q_{\mathrm{ref}}}) q_{\mathrm{ref},t-1}.
+\end{equation}
+Similarly, the measured joint states $q_{\mathrm{robot}}$ and $\dot{q}_{\mathrm{robot}}$ are filtered according to
+\begin{equation}
+\begin{split}
+    q_{t} &= \alpha_q q_{\mathrm{robot},t} + (1-\alpha_q) q_{t-1}, \\
+    \dot{q}_{t} &= \alpha_{\dot{q}} \dot{q}_{\mathrm{robot},t} + (1-\alpha_{\dot{q}}) \dot{q}_{t-1}.
+\end{split}
+\end{equation}
+The internal PD controller then computes feedback torque as
+\begin{equation}
+    \begin{split}
+        \tau_{\mathrm{PD}} = {} & \mathrm{diag}(K_n w) (q_{\mathrm{ref}} - q) \\ +~& \mathrm{diag}\!\left(2\sqrt{K_n w}\right) (\dot{q}_{\mathrm{ref}} - \dot{q}).
+    \end{split}
+    \label{eq:pd_law}
+\end{equation}
+
+CRISP incorporates safety mechanisms beyond basic control, including joint-limit repulsion, torque clipping, and per-step rate saturation.
+These yield the safe control law
+\begin{equation}
+    \tau_{\mathrm{safe}} = \mathrm{sat}_{\Delta\tau_{\mathrm{max}}}\!\left[\mathrm{clip}_{\pm\tau_{\mathrm{max}}}\!\left(\tau_{\mathrm{PD}}\right) + \tau_{\mathrm{repulsion}}\right].
+\end{equation}
+Finally, the torque signal $\tau_{\mathrm{control}}$ is obtained by filtering $\tau_{\mathrm{safe}}$ according to
+\begin{equation}
+    \tau_{\mathrm{control},t} = \alpha_{\tau} \tau_{\mathrm{safe},t} + (1-\alpha_{\tau}) \tau_{\mathrm{control},t-1}.
+\end{equation}
+Although CRISP supports compliant force interaction and friction compensation, compliance was beyond our scope.
+Moreover, CRISP friction compensation was disabled because its sigmoid model was incompatible with the Coulomb friction parameters provided by RobCo.
+Gravity and Coriolis compensations in CRISP were also disabled, as RobCo performs these internally, as already mentioned.
+Standard controllers in \texttt{ros2\_control}, such as the \texttt{JointTrajectoryController}, lack these safety and smoothing features.
+
+For EMA filtering, default parameter values were retained.
+Controller stiffness parameters were systematically tuned using the tool described in Section~\ref{subsec:signal_publisher}.
+For each joint, stiffness was increased until an acceptable steady-state step-response offset was achieved.
+The damping term was calculated using the common heuristic $2\sqrt{K_n w}$.
+Weights were subsequently fine-tuned for smooth sine-wave tracking with minimal delay.
+To validate multi-joint behavior, complex movements were executed using a dedicated joint commander node with GUI sliders.
+Because multi-joint motion revealed overly stiff joint behavior, stiffness was reduced until desired performance was attained.
+While the final parametrization is satisfactory, this adjustment suggests that single-joint systematic tuning is suboptimal for global multi-joint dynamics.
+
+Because RobCo does not natively expose its TCP position, we utilize the CRISP pose broadcaster to publish the exact TCP position.
+This required inserting a placeholder element into the \texttt{.xacro} file used by \texttt{ros2\_control}.
+
+As already mentioned in Section~\ref{subsec:mujoco_in_the_loop_validation} the controller cannot only feed into the robot but also back into the simulation.
+This way, the interplay between policy and controller can be validated before hardware deployment.
+
+\subsection{Generic Signal Publisher for Tuning Controllers}
+\label{subsec:signal_publisher}
+To systematically tune the controller, we developed a generic ROS2 package for signal publishing.
+This package sends various signal profiles, such as step functions or sine waves, to individual joints via ROS2 topics targeting the controller.
+While publishing signals, the package records robot behavior into ROS bags, enabling visualization in \texttt{PlotJuggler}.
+Thanks to a modular publisher and profile interface, new signal profiles and controller integrations can be added safely and easily.
+
+\subsection{RobCo Robot}
+\label{subsec:robco_robot}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\linewidth]{images/robco_reach.jpg}
+    \caption{RobCo robot in a final pose after running the reach policy}
+    \label{fig:robco_robot}
+\end{figure}
+
+The RobCo robot is displayed in Figure~\ref{fig:robco_robot}.
+The host machine executing inference and control nodes connects directly to the RobCo control unit via its PC port.
+Although the robot provides both a streaming API and a ROS topic interface for receiving commands, the streaming API does not integrate smoothly into \texttt{ros2\_control}.
+Therefore, we selected the ROS2 interface.
+The controller obtains its hardware interface through \texttt{robcohardware/RobcoHardware}, a \texttt{ros2\_control} hardware plugin provided by RobCo that is loaded in-process by the controller manager.
+This plugin bridges to the physical RobCo control box by communicating over the \texttt{/robco\_joint\_states} and \texttt{/robco\_joint\_commands} topics.
+Consequently, the RobCo control unit is abstracted as a standard \texttt{ros2\_control} hardware interface.
+
+Because RobCo handles internal dynamics compensation, the total torque applied to the robot is
+\begin{equation}
+    \tau_{\mathrm{robot}} = \tau_{\mathrm{control}} + \tau_{\mathrm{gravity}} + \tau_{\mathrm{coriolis}}.
+    \label{eq:robot_total_torque}
+\end{equation}
+Note that this cannot be changed.
+The robot executes ROS commands only while its ROS Control Mode is active, which is enabled via an HTTP request.
+This control mode automatically deactivates if no command is received within~\SI{50}{\milli\second}.
+As a result, the controller must be operational prior to sending the activation request.

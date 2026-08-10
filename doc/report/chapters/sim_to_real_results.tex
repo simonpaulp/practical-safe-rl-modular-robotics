@@ -1,0 +1,183 @@
+\section{Sim-to-Real Results}
+\label{sec:sim_to_real_results}
+\subsection{Performance of Reach Policy}
+\label{subsec:performance_of_reach}
+For a detailed investigation of the sim-to-real gap, the reach policy is chosen.
+The reach policy always starts at the robot's home position, with all joint angles set to~0.
+It then receives a target position~$x_{\mathrm{target}}$ and moves the robot's TCP there.
+Runs of the policy both in simulation and on the robot are recorded into rosbags for evaluation.
+Several different desired TCP positions~$x_{\mathrm{desired}}$ were tested.
+In the following all results relate to the exemplary point $x_{\mathrm{desired}} = [0.35, -0.28, 0.7]^\top$~\unit{\meter}.
+The reach policy was used inside MuJoCo Playground and deployed onto the real robot.
+Note that the MuJoCo-in-the-loop option, with CRISP controlling the simulation, is not used. Instead, the internal MuJoCo controller is used.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{plots/reach_trajectory.pdf}
+    \caption{Cartesian trajectory of the TCP position $x_{\mathrm{tcp}}$ during the reach policy in simulation and on the robot}
+    \label{fig:sim_to_real_3d}
+\end{figure}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{plots/tcp_to_target.pdf}
+    \caption{Euclidean distance between target TCP position $x_{\mathrm{target}}$ and actual TCP position $x_{\mathrm{tcp}}$ during the reach policy in simulation and on the robot}
+    \label{fig:tcp_to_target}
+\end{figure}
+
+The path of the TCP in Cartesian space is displayed in Figure~\ref{fig:sim_to_real_3d}.
+The corresponding Euclidean distance between the target TCP position~$x_{\mathrm{target}}$ and the actual TCP position~$x_{\mathrm{tcp}}$ is displayed in Figure~\ref{fig:tcp_to_target}.
+In general, the trajectory of the robot is roughly similar to the one seen inside simulation.
+Both simulation and robot share roughly the same trajectory for the first~\qty{0.8}{\second}.
+The simulation then smoothly reaches the goal position after about~\qty{1.7}{\second}.
+On the robot, in contrast, a wider trajectory is executed in the mid-section of the movement.
+While the simulation stays within a close margin to the goal position immediately, the robot slightly overshoots, reaching the goal position after about~\qty{2.25}{\second}.
+
+\subsection{Influence of Design Decisions}
+
+To understand the connections between the implementation and the sim-to-real gap better, the effect of different measures is investigated quantitatively.
+The reach policy was trained in different versions and deployed to different controller parametrizations.
+This is done to quantify which measures actually reduce the sim-to-real gap.
+The investigation focuses on measures that are not trivial.
+For example, not having duplicate gravity compensation is obvious and is therefore not investigated.
+
+Three simple quantities are used to quantify the sim-to-real gap.
+First, for each reach policy task run, the time until task completion $t_{\mathrm{c}}$ is tracked.
+Completing the reach policy task means fulfilling
+\begin{equation}
+        \left| x_{\mathrm{target}} - x_{\mathrm{tcp}}(t) \right| \leq \epsilon_{\mathrm{tcp}} \quad\forall t \in [t_{\mathrm{reach}}, t_{\mathrm{reach}} + t_{\mathrm{\Delta}}],
+    \label{eq:stop_criterion}
+\end{equation}
+with $t_{\mathrm{reach}}$ being the time at which the neighborhood with radius $\epsilon_{\mathrm{tcp}}$ is entered and $t_{\mathrm{\Delta}}$ an interval set to \qty{1}{\second}.
+$\epsilon_{\mathrm{tcp}}$ is chosen as~\SI{0.03}{\meter} which matches the success radius from Table~\ref{tab:hyperparams}.
+Time until completion $t_{\mathrm{c}}$ corresponds to the first $t_{\mathrm{reach}}$ that leads to the fulfillment of the above stated Equation~\ref{eq:stop_criterion}.
+This metric states how fast the policy completes the reach task.
+Second, the time $t_\mathrm{B}$ until reaching a larger neighborhood region is measured.
+It gives the first time at which the distance to the target drops below
+\begin{equation}
+     \left| x_{\mathrm{target}} - x_{\mathrm{tcp}}(t) \right| \leq 2\epsilon_{\mathrm{tcp}}.
+\end{equation}
+This shows how fast the policy moves to the region of the goal position.
+Furthermore, combining $t_{\mathrm{B}}$ and $t_{\mathrm{c}}$ gives a good estimate on how fast the policy can settle at the goal position itself once it roughly reached it.
+Like this, oscillations around the goal position can be quantified.
+Third, the mean-squared distance between the trajectory in simulation and on the robot is measured with,
+\begin{equation}
+    C_{gap} = \frac{1}{t_{\mathrm{c}}^* - t_0}\int_{t_0}^{t_{\mathrm{c}}^*} \left| \prescript{}{\mathrm{sim}}x_{\mathrm{tcp}}(t) - \prescript{}{\mathrm{robot}}x_{\mathrm{tcp}}(t) \right|^2 \, \mathrm{d}t,
+\end{equation}
+to quantify deviations between the simulation and robot trajectory.
+$t_\mathrm{c}^*$ describes the point in time after which the task is completed both on simulation and hardware.
+
+To understand which RL training measures affect the sim-to-real gap, four different reach policy versions, listed in Table~\ref{tab:policy_versions}, were investigated.
+
+\begin{table}[h]
+    \centering
+    \caption{Reach policy versions investigated for their influence on the sim-to-real gap}
+    \begin{tabular}{|l|l|}
+        \hline
+        Identifier & Description \\
+        \hline
+        DR \& NI & Domain randomization and noise injection \\
+        NI & Noise injection only \\
+        DR & Domain randomization only \\
+        Raw & No domain randomization and no noise injection \\
+        \hline
+    \end{tabular}
+    \label{tab:policy_versions}
+\end{table}
+
+Additionally, three seeds are used to train three different policies for each policy version.
+Every seed of each policy version is run in simulation and on the robot.
+Note that seed~1 of the DR \& NI version is displayed in the results of the previous Section~\ref{subsec:performance_of_reach}.
+All corresponding policy runs can be found in Appendix~\ref{app:trajectory_comparisons}.
+
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\linewidth]{plots/trajectory_gap.pdf}
+    \caption{Mean squared gap $C_{\mathrm{gap}}$ for different versions and seeds of the reach policy}
+    \label{fig:c_gap}
+\end{figure}
+
+Figure~\ref{fig:c_gap} shows $C_{\mathrm{gap}}$ across all policy versions and seeds.
+Domain randomization and noise injection show different influences across different seeds.
+Noise injection (NI) increases $C_{\mathrm{gap}}$ for seed~2 from~$\sim$0.006 to~$\sim$0.023~\unit{\meter\squared} and for seed~3 from~$\sim$0.012 to~$\sim$0.021~\unit{\meter\squared}.
+Conversely, it decreases the gap for seed~1 from~$\sim$0.023 to~$\sim$0.012~\unit{\meter\squared}.
+Domain randomization (DR) reduces $C_{\mathrm{gap}}$ for seed~1 and~3 to~$\sim$0.007~\unit{\meter\squared}.
+However, this measure creates an outlier for seed~2 with a large $C_{\mathrm{gap}}$ of almost~0.05~\unit{\meter\squared}.
+A combination of both methods improves the metric and produces the lowest $C_{\mathrm{gap}}$ of all configurations.
+The DR~\&~NI policy decreases $C_{\mathrm{gap}}$ for all seeds in comparison to the Raw version.
+This pushes the metric almost to $0$~\unit{\meter\squared} for seed~2.
+The effects of different policy versions on seed~2 are larger than the effects on seed~1 and seed~3.
+
+Figure~\ref{fig:t_gap} displays the time until task completion $t_{\mathrm{c}}$ and the time until the neighborhood is reached $t_{\mathrm{B}}$ for each policy version and seed.
+The dumbbells represent the timing differences between a specific policy running in simulation and on the robot.
+
+The robot is always slower than the simulation, except for the DR~\&~NI policy at seed~2.
+Gaps for $t_{\mathrm{B}}$ are generally slightly smaller than gaps for $t_{\mathrm{c}}$ across all policies and seeds.
+Policy versions influence timings inside the simulation less heavily than timings on the robot.
+Task completion times $t_{\mathrm{c}}$ remain mostly between~1.0 and~1.6~\unit{\second}.
+On the robot, these vary from~$\sim$1.6 to~$\sim$2.7~\unit{\second}.
+
+Noise injection has different effects on different seeds.
+It reduces the timing gap for both $t_{\mathrm{c}}$ and $t_{\mathrm{B}}$ for seed~1.
+However, NI increases both gaps for seed~2.
+Timings for seed~3 remain unchanged.
+
+Domain randomization produces a similar effect.
+It reduces the gaps for both $t_{\mathrm{c}}$ and $t_{\mathrm{B}}$ for seed~1 and seed~3.
+DR increases the gaps for seed~2 even more than noise injection does.
+In addition, DR makes seed~1 and seed~3 slightly faster in simulation compared to the Raw version.
+
+Gaps are smallest when NI and DR are combined.
+They close to within~$\sim$0.2 to~0.5~\unit{\second} for all seeds.
+This version also yields the lowest variance across training seeds on hardware for both $t_{\mathrm{c}}$ and $t_{\mathrm{B}}$.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1.0\linewidth]{plots/combined_time_metrics.pdf}
+    \caption{Time until task completion $t_{\mathrm{c}}$ (top) and time until neighborhood reached $t_{\mathrm{B}}$ (bottom) with different seeds and policy versions (dumbbells visualize timing gap between robot and simulation)}
+    \label{fig:t_gap}
+\end{figure}
+
+To investigate the effects of a mismatch between control gains in simulation and during deployment, the reach policy is additionally deployed to lower and higher gains compared to the ones used in MuJoCo.
+The DR \& NI policy feeds into the CRISP controller with~$\pm50\%$ stiffness~$w$ of what is used inside the simulation.
+Note that a change in stiffness $w$ also affects the damping of the controller since those two terms are connected according to Equation~\ref{eq:pd_law}.
+That is done for all three seeds.
+To achieve an actual mismatch, the stiffness values lie outside of the domain randomization range for the controller gains used during training, as can be seen in Table~\ref{tab:hyperparams}.
+For calculating $C_{\mathrm{gap}}$, the simulation run of the DR \& NI policy with the corresponding seed is used.
+This also means that the control gains inside the simulation remain unchanged.
+Note that in the following, $w$ does not present new results as it is just the DR \& NI policy version transferred in for visual purposes.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\linewidth]{plots/trajectory_gap_stiffness.pdf}
+    \caption{Mean squared gap $C_{\mathrm{gap}}$ for different controller gain deviations during deployment on the robot}
+    \label{fig:c_gap_stiffness}
+\end{figure}
+
+Figure~\ref{fig:c_gap_stiffness} shows $C_{\mathrm{gap}}$ across all stiffness variations and seeds.
+The influence of stiffness deviations on the gap is very small.
+This is visible in the smaller magnitude of the y-axis compared to Figure~\ref{fig:c_gap}.
+The gap peaks around~0.015~\unit{\meter\squared}.
+A larger stiffness of~$1.5w$ decreases $C_{\mathrm{gap}}$ slightly.
+The value drops to~$\sim$0.004~\unit{\meter\squared} for seed~1.
+A smaller stiffness of~$0.5w$ increases $C_{\mathrm{gap}}$ slightly.
+Seed~2 is practically invariant to stiffness variations during deployment.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1.0\linewidth]{plots/combined_time_metrics_stiffness.pdf}
+    \caption{Time until task completion $t_{\mathrm{c}}$ (top) and time until neighborhood reached $t_{\mathrm{B}}$ (bottom) for different controller gain deviations during deployment on the robot (dumbbells visualize timing gap between robot and simulation)}
+    \label{fig:t_gap_stiffness}
+\end{figure}
+
+Figure~\ref{fig:t_gap_stiffness} displays the time until task completion $t_{\mathrm{c}}$ and the time until the neighborhood is reached $t_{\mathrm{B}}$ for each stiffness variation and seed.
+The dumbbells represent the timing differences between a specific policy running in simulation and on the robot.
+Values for the simulation remain constant because controller deviations are compared against the same policy version.
+
+A larger stiffness leads to faster task completion and reaches the neighborhood earlier.
+With higher gains, seed~2 completes the task faster on the robot than in simulation regarding $t_{\mathrm{c}}$.
+A larger stiffness closes the timing gap for seed~1 and seed~3 for both metrics.
+This reduces the $t_{\mathrm{c}}$ gap to approximately 0.3~\unit{\second} for these seeds.
+For seed~2, the higher stiffness closes the timing gap only for $t_{\mathrm{B}}$ and increases it for $t_{\mathrm{c}}$.
+Applying less stiffness has almost no effect on the timing gaps.
+Nevertheless, seed~1 completes the task faster on the robot with lower stiffness, achieving $\sim$1.50~\unit{\second} for $t_{\mathrm{c}}$.

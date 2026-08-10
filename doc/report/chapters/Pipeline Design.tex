@@ -1,0 +1,168 @@
+\section{Pipeline Design}
+\label{sec:pipeline_design}
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+    node distance = 1.4cm and 1.6cm,
+    box/.style = {draw, rounded corners, minimum width=2.1cm, minimum height=0.9cm, align=center, fill=white, font=\small},
+    arr/.style = {-{Latex[length=1.5mm]}, thick},
+    lbl/.style = {midway, above, font=\scriptsize, align=center, inner sep=2pt},
+    lbl below/.style = {midway, below, font=\scriptsize, align=center, inner sep=2pt}
+]
+
+% --- Nodes ---
+\node[box] (mujoco) {MuJoCo\\Playground~\cite{mujoco_playground}};
+\node[box, right=1.6cm of mujoco] (policy) {Policy\\Wrapper};
+\node[box, right=1.6cm of policy] (crisp) {CRISP\\Control Stack~\cite{crisp}};
+\node[box, right=1.6cm of crisp] (robco) {RobCo\\Robot};
+
+% --- ROS2 Background Box ---
+\begin{scope}[on background layer]
+\node[fill=lightorange, draw=tumorange, rounded corners, inner sep=0.25cm,
+      fit=(policy)(crisp), label={[font=\scriptsize\bfseries, text=tumorange]below:ROS2 Nodes}] (ros2box) {};
+\end{scope}
+
+% --- Model Generator Node ---
+\node[box, below=0.75cm of ros2box] (generator) {MuJoCo Model\\Generator};
+
+% --- Main Forward & Feedback Connections ---
+% 1. MuJoCo -> Policy Wrapper
+\draw[arr, dotted] (mujoco) -- (policy)
+    node[lbl] {$\pi^*(a|s)$};
+
+% 2. Policy Wrapper <-> CRISP
+\draw[arr] ($(policy.east)+(0,0.18)$) -- ($(crisp.west)+(0,0.18)$)
+    node[lbl] {$q_{\mathrm{target}}$};
+\draw[arr] ($(crisp.west)+(0,-0.18)$) -- ($(policy.east)+(0,-0.18)$)
+    node[lbl below] {$q, x_{\mathrm{tcp}}$};
+
+% 3. CRISP <-> RobCo Robot
+\draw[arr] ($(crisp.east)+(0,0.18)$) -- ($(robco.west)+(0,0.18)$)
+    node[lbl] {$\tau_{\mathrm{control}}$};
+\draw[arr] ($(robco.west)+(0,-0.18)$) -- ($(crisp.east)+(0,-0.18)$)
+    node[lbl below] {$q$};
+
+% --- Model Generation Connections ---
+\draw[arr, dotted] (robco.south) |-
+    node[lbl below, pos=0.75] {\texttt{/robco\_robot\_description}} (generator.east);
+
+\draw[arr, dotted] (generator.west) -|
+    node[lbl below, pos=0.25] {ready-to-train files} (mujoco.south);
+
+% --- Optional Model-in-the-Loop Loopback (MuJoCo <-> CRISP) ---
+\coordinate (cOut) at ([xshift=0.25cm]crisp.north);
+\coordinate (mIn)  at ([xshift=-0.25cm]mujoco.north);
+\coordinate (mOut) at ([xshift=0.25cm]mujoco.north);
+\coordinate (cIn)  at ([xshift=-0.25cm]crisp.north);
+
+% Tau_control loopback
+\draw[arr, tumgray!80!black] (cOut) -- ++(0, 1.1) -|
+    node[pos=0.25, above, font=\scriptsize, text=tumgray!80!black] {$\tau_{\mathrm{control}}$} (mIn);
+
+% Sim state feedback loopback
+\draw[arr, tumgray!80!black] (mOut) -- ++(0, 0.50) -|
+    node[pos=0.25, above, font=\scriptsize, text=tumgray!80!black] {$q, x_{\mathrm{tcp}}$ \textit{(sim)}} (cIn);
+
+% --- Legend ---
+\node[draw, rounded corners, fill=white, font=\scriptsize, align=center] (legend) at ([yshift=1.7cm]ros2box.north) {
+    \tikz[baseline=-0.5ex]\draw[arr, dotted] (0,0) -- (0.6,0); \ RL setup
+    \qquad
+    \tikz[baseline=-0.5ex]\draw[arr] (0,0) -- (0.6,0); \ inference/control loop
+    \qquad
+    \tikz[baseline=-0.5ex]\draw[arr, tumgray!80!black] (0,0) -- (0.6,0); \ Mujoco-in-the-loop
+};
+
+\end{tikzpicture}
+\caption{Visualization of the complete sim-to-real deployment pipeline}
+\label{fig:full_pipeline}
+\end{figure*}
+
+A full overview of our pipeline is displayed in Figure~\ref{fig:full_pipeline}.
+First, the robot composition is extracted to generate ready-to-train files for MuJoCo.
+After training, the policy is imported into the ROS2 environment.
+During execution, the policy performs inference and sends joint setpoints $q_{\mathrm{target}}$ to the control stack.
+This control stack smoothly controls the robot or, under the MuJoCo-in-the-loop option, the simulation.
+It receives back joint states $q$ and exposes them to the policy together with the current end-effector position $x_{\mathrm{tcp}}$.
+
+This pipeline allows the training of policies across different RobCo configurations.
+A policy wrapper publishes the policy's output so that the CRISP Control Stack can convert them into torques for the robot.
+Furthermore, the MuJoCo-in-the-loop option enables early detection of policy errors, preventing potential hardware damage due to premature deployment.
+An overview of our main design choices is given in \Cref{tab:model_generation_decisions,tab:architectural_decisions,tab:policy_deployment_decisions} . The next three chapters will cover the architectural as well as implementation aspects in more detail.
+
+\begin{table}[t]
+    \caption{Main design decisions in the RobCo-to-MuJoCo generation pipeline.}
+    \label{tab:model_generation_decisions}
+    \centering
+    \footnotesize
+    \begin{tabular}{@{}p{0.34\linewidth}p{0.56\linewidth}@{}}
+        \hline
+        \textbf{Decision} & \textbf{Reason \& consequence} \\
+        \hline
+        Design Environment Generation as a function of a Robot Description File &
+        Supports configuration-dependent robot descriptions and allows the model to be regenerated when the RobCo modules or configurations change. \\[0.4em]
+
+        Use MuJoCo/MJX with JAX and MuJoCo Playground &
+        More lightweight than Isaac Lab, simpler environment configuration files (helpful for modular robots) \\[0.4em]
+
+        Separate visual and collision geometry &
+        Keeps visual detail for inspection while using simpler shapes for faster and more stable RL simulation. \\[0.4em]
+
+        \hline
+    \end{tabular}
+\end{table}
+
+\begin{table}[t]
+    \caption{Main conceptual decisions in inference and control}
+    \label{tab:architectural_decisions}
+    \centering
+    \footnotesize
+    \begin{tabular}{@{}p{0.34\linewidth}p{0.56\linewidth}@{}}
+        \hline
+        \textbf{Decision} & \textbf{Reason \& consequence} \\
+        \hline
+
+        Policy operates in Joint Space & Gives policy full control over the robot, avoids singularity issues and the need for Inverse Kinematics Computations
+        \\[0.4em]
+
+        Policy outputs target increments
+        &
+        Bounds the change of each commanded joint target per policy step, keeps exploration local around the current command, and avoids the discontinuous target jumps that absolute joint-position actions
+        could produce.
+        \\
+
+        Train with PPO and feed-forward actor--critic networks
+        &
+        Well suited to continuous-control policies, scales to the thousands of parallel environments. Feed-forward networks are sufficient because the policy receives
+        compact state vectors and no images.
+        \\
+
+        Low-level control via PD &
+        State-of-the-art for RL tasks, suits simplified system dynamics that result from robot's coriolis and gravity compensation \\[0.4em]
+        \hline
+    \end{tabular}
+\end{table}
+
+\begin{table}[t]
+    \caption{Main design decisions in the policy deployment pipeline.}
+    \label{tab:policy_deployment_decisions}
+    \centering
+    \footnotesize
+    \begin{tabular}{@{}p{0.34\linewidth}p{0.56\linewidth}@{}}
+        \hline
+        \textbf{Decision} & \textbf{Reason \& consequence} \\
+        \hline
+        Decouple policy inference and robot control &
+        Allows independent node operation and modular component replacement using standardized ROS2 interfaces. \\[0.4em]
+
+        Compile policy JIT using JAX &
+        Guarantees high-speed execution while supporting structure-agnostic checkpoint loading. \\[0.4em]
+
+        Use CRISP as Control Stack &
+        Policy outputs can't be fed into robot directly, provides more sophisticated control features than standard ROS2 controllers, smoothing allows running policy at low frequency which is necessary for vision tasks
+         \\[0.4em]
+
+        Choosing ROS2 interface of RobCo robot &
+        Abstracts the physical RobCo robot into a standard \texttt{ros2\_control} interface that is easier to integrate than the robot's streaming API. \\
+        \hline
+    \end{tabular}
+\end{table}

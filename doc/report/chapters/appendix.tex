@@ -1,0 +1,325 @@
+\appendices
+
+\section{Author Contributions}
+
+\textbf{Loukas Kordos} developed the automated configuration-dependent model generation pipeline, converting robot descriptions into MuJoCo environments for RL training. His work included separating visual and collision geometries, tuning actuator dynamics for high simulation throughput, designing and integrating custom CAD components, and setting up the MuJoCo-in-the-loop ROS2 bridge. Furthermore, he designed the RL training architecture within MuJoCo Playground using JAX. This involved implementing domain randomization, reward shaping for the reach task, and training the initial object-search policy.
+
+\textbf{Simon Pietsch} was responsible for the vision system, custom hardware, and supported the deployment of the reach policy. He selected and set up the camera hardware and 3D-printed the custom gripper and camera mounts. Together with Veit, he integrated the RL policy into the ROS2 stack.
+He deployed the reach policy on the physical RobCo robot and continuously improved the deployment stack.
+Furthermore, he validated important decisions in inferenece and control by comparing our approach with state-of-the-art research.
+
+\textbf{Veit Gemmer} designed and implemented the ROS2 deployment stack for the RobCo robot.
+For that, he made the ROS2 interface of the robot usable and integrated the CRISP control stack.
+While setting up CRISP, he fixed bugs in CRISP's source code and developed a package to tune ROS controllers systematically.
+Together with Simon, he implemented the policy wrapper to enable closed-loop inference on the robot.
+Furthermore, he conducted the real-world experiments presented in this report and developed the evaluation toolchain that was used to investigate the sim-to-real gap.
+
+\section{Reach-Task Hyperparameters}
+\label{app:reach_task_hyperparameters}
+
+Table~\ref{tab:hyperparams} summarizes the most relevant environment,
+reward, PPO training, noise, and domain-randomization parameters of the
+final reach-policy configuration. Parameters not explicitly overridden
+in the configuration retained the defaults of the employed Brax PPO
+implementation.
+
+\begin{table*}[!t]
+    \centering
+    \caption{Relevant hyperparameters of the final RobCo reach-task
+    configuration. Domain-randomization ranges are multiplicative factors
+    relative to the nominal MuJoCo XML parameters.}
+    \label{tab:hyperparams}
+
+    \footnotesize
+    \setlength{\tabcolsep}{5pt}
+    \renewcommand{\arraystretch}{1.12}
+
+    \begin{tabular}{
+        p{0.17\textwidth}
+        p{0.34\textwidth}
+        p{0.41\textwidth}
+    }
+        \toprule
+        Category & Parameter & Final setting \\
+        \midrule
+
+        \multicolumn{3}{l}{\textit{Task and control configuration}} \\
+        \addlinespace[0.2em]
+
+        Timing
+        & Control period
+        & \SI{0.01}{\second} \\
+
+        Timing
+        & Simulation step
+        & \SI{0.005}{\second}; two simulation steps per control step \\
+
+        Episode
+        & Maximum episode length
+        & $1000$ control steps, corresponding to \SI{10}{\second} \\
+
+        Action
+        & Action space and joint-target scale
+        & Six-dimensional action $a_t \in [-1,1]^6$; each action changes the
+          corresponding joint target by at most \SI{0.02}{\radian} per
+          control step \\
+
+        Target
+        & Cartesian target-sampling bounds
+        & Lower bound
+          $[-0.75,-0.75,0.15]^\top\,\si{\meter}$;
+          upper bound
+          $[0.75,0.75,1.00]^\top\,\si{\meter}$ \\
+
+        Observation
+        & Policy observation
+        & $27$ dimensions:
+          $[q_t,\dot q_t,q_{\mathrm{target},t},
+          x_{\mathrm{tcp},t},x_{\mathrm{target},t},
+          x_{\mathrm{target},t}-x_{\mathrm{tcp},t}]$ \\
+
+        \addlinespace
+        \multicolumn{3}{l}{\textit{Reward and termination configuration}} \\
+        \addlinespace[0.2em]
+
+        Reward
+        & Distance reward
+        & $w_d=1.0$ and $k=\SI{5.0}{\per\meter}$ in
+          $w_d\left(1-\tanh(kd_t)\right)$ \\
+
+        Reward
+        & Action penalty
+        & $w_a=1.0\times10^{-5}$ in
+          $-w_a\lVert a_t\rVert_2^2$ \\
+
+        Reward
+        & Joint-velocity penalty
+        & $w_v=8.0\times10^{-5}$ in
+          $-w_v\lVert\dot q_t\rVert_2^2$ \\
+
+        Success
+        & Success radius and bonus
+        & Success radius \SI{0.03}{\meter}; success-reward weight $0.0$ \\
+
+        Termination
+        & Success termination
+        & Disabled; reaching the success radius is recorded as a metric only \\
+
+        Termination
+        & Collision termination
+        & Enabled for robot self-contact and robot--floor contact \\
+
+        \addlinespace
+        \multicolumn{3}{l}{\textit{PPO training configuration}} \\
+        \addlinespace[0.2em]
+
+        Training
+        & Total environment steps
+        & \num{60000000} \\
+
+        Training
+        & Parallel environments
+        & \num{8192} training environments and
+          \num{128} evaluation environments \\
+
+        Training
+        & Rollout length
+        & $20$ control steps \\
+
+        Training
+        & PPO batch configuration
+        & $32$ minibatches, batch-size parameter $1024$, and
+          $8$ updates per batch \\
+
+        Optimization
+        & Learning rate
+        & $3\times10^{-4}$ \\
+
+        Optimization
+        & Discount factor
+        & $\gamma=0.97$ \\
+
+        Optimization
+        & Entropy coefficient
+        & $1\times10^{-2}$ \\
+
+        Optimization
+        & Maximum gradient norm
+        & $1.0$ \\
+
+        Preprocessing
+        & Observation normalization and reward scaling
+        & Observation normalization enabled; reward scaling $1.0$ \\
+
+        Network
+        & Policy network
+        & Three hidden layers with $256$ units each \\
+
+        Network
+        & Value network
+        & Four hidden layers with $256$ units each \\
+
+        \addlinespace
+        \multicolumn{3}{l}{\textit{Noise and disturbance configuration}} \\
+        \addlinespace[0.2em]
+
+        Reset noise
+        & Initial joint-state randomization
+        & Joint-position perturbation scale
+          \SI{0.05}{\radian}; initial joint-velocity noise scale
+          \SI{0.05}{\radian\per\second} \\
+
+        Observation bias
+        & Episode-level bias scales
+        & Joint position: \SI{0.008}{\radian};
+          joint velocity: $0$;
+          TCP position: \SI{0.003}{\meter};
+          target position: \SI{0.005}{\meter} \\
+
+        Observation noise
+        & Per-step noise scales
+        & Joint position: \SI{0.005}{\radian};
+          joint velocity: \SI{0.02}{\radian\per\second};
+          TCP position: \SI{0.005}{\meter};
+          target position: \SI{0.002}{\meter} \\
+
+        Action noise
+        & Per-step normalized action-noise scale
+        & $0.001$ \\
+
+        Disturbance
+        & Joint-velocity disturbance
+        & Applied with probability $0.005$ per control step and
+          velocity-kick scale \SI{0.05}{\radian\per\second} \\
+
+        \addlinespace
+        \multicolumn{3}{l}{\textit{Domain-randomization configuration}} \\
+        \addlinespace[0.2em]
+
+        Actuator
+        & Position-gain multiplier
+        & $\mathcal{U}(0.7,1.3)$ \\
+
+        Actuator
+        & Actuator-damping multiplier
+        & $\mathcal{U}(0.7,1.3)$ \\
+
+        Joint dynamics
+        & Passive damping multiplier
+        & $\mathcal{U}(0.5,1.5)$ \\
+
+        Joint dynamics
+        & Friction-loss multiplier
+        & $\mathcal{U}(0.5,1.5)$ \\
+
+        Joint dynamics
+        & Armature multiplier
+        & $\mathcal{U}(0.85,1.15)$ \\
+
+        \bottomrule
+    \end{tabular}
+\end{table*}
+
+\section{Individual Trajectory Comparisons}
+\label{app:trajectory_comparisons}
+All reach policy runs that were used for the investigation of the sim-to-real gap are documented.
+Figure~\ref{fig:all_policy_variations} shows all policy variations.
+Figure~\ref{fig:all_controller_variations} shows all controller variations.
+
+\begin{figure*}[htbp]
+    \centering
+    % --- Policy: neither (Raw) ---
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_neither_seed_1.pdf}
+        \caption{Raw, Seed 1}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_neither_seed_2.pdf}
+        \caption{Raw, Seed 2}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_neither_seed_3.pdf}
+        \caption{Raw, Seed 3}
+    \end{subfigure}\\[1em]
+
+    % --- Policy: noise_only (NI) ---
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_noise_only_seed_1.pdf}
+        \caption{NI, Seed 1}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_noise_only_seed_2.pdf}
+        \caption{NI, Seed 2}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_noise_only_seed_3.pdf}
+        \caption{NI, Seed 3}
+    \end{subfigure}\\[1em]
+
+    % --- Policy: dr_only (DR) ---
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_dr_only_seed_1.pdf}
+        \caption{DR, Seed 1}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_dr_only_seed_2.pdf}
+        \caption{DR, Seed 2}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_dr_only_seed_3.pdf}
+        \caption{DR, Seed 3}
+    \end{subfigure}\\[1em]
+
+    % --- Policy: both (DR & NI) ---
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_both_seed_1.pdf}
+        \caption{DR \& NI, Seed 1}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_both_seed_2.pdf}
+        \caption{DR \& NI, Seed 2}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_both_seed_3.pdf}
+        \caption{DR \& NI, Seed 3}
+    \end{subfigure}
+
+    \caption{Sim-to-real trajectory comparisons for all policy versions}
+    \label{fig:all_policy_variations}
+\end{figure*}
+
+\clearpage
+
+\begin{figure*}[htbp]
+    \centering
+    % --- Stiffness: less_stiff (0.5w) ---
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_less_stiff_seed_1.pdf}
+        \caption{$0.5w$, Seed 1}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_less_stiff_seed_2.pdf}
+        \caption{$0.5w$, Seed 2}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_less_stiff_seed_3.pdf}
+        \caption{$0.5w$, Seed 3}
+    \end{subfigure}\\[1em]
+
+    % --- Stiffness: more_stiff (1.5w) ---
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_more_stiff_seed_1.pdf}
+        \caption{$1.5w$, Seed 1}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_more_stiff_seed_2.pdf}
+        \caption{$1.5w$, Seed 2}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/runs/trajectory_more_stiff_seed_3.pdf}
+        \caption{$1.5w$, Seed 3}
+    \end{subfigure}
+
+    \caption{Sim-to-real trajectory comparisons for all stiffness variations during deployment}
+    \label{fig:all_controller_variations}
+\end{figure*}

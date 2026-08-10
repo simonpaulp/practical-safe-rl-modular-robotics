@@ -1,0 +1,71 @@
+\section{Experiments}
+\label{sec:experiments}
+\subsection{Reach Task}
+\label{subsec:reach_policy_training}
+
+The reach task was used as a demonstration of our sim-to-real pipeline for model generation and training setup. The task samples a Cartesian target in the workspace and rewards the policy for moving the gripper TCP close to this target. The policy is trained with PPO, using the MuJoCo Playground/Brax training stack \cite{ppo,brax,mujoco_playground}. The control step is $0.01\,\mathrm{s}$, the simulation step is $0.005\,\mathrm{s}$. In the final training configuration, $8192$ parallel environments and $128$ evaluation environments were used, with three hidden layers of size $256$ for the policy network.
+
+The observation was chosen to be deployable on the real robot instead of relying on privileged quantities that might only be available in simulation:
+\begin{equation}
+    o_t =
+    \left[
+    q_t,\;
+    \dot{q}_t,\;
+    q_{\mathrm{target},t},\;
+    x_{\mathrm{tcp},t},\;
+    x_{\mathrm{target},t},\;
+    x_{\mathrm{target},t} - x_{\mathrm{tcp},t}
+    \right].
+    \label{eq:observation}
+\end{equation}
+Here, $q_t$ and $\dot{q}_t$ are the arm joint positions and velocities, $q_{\mathrm{target},t}$ is the current joint target, $x_{\mathrm{tcp},t}$ is the Cartesian TCP position, and $x_{\mathrm{target},t}$ is the desired target position. The relative TCP-to-target vector is included so that the policy does not have to infer the target direction only from absolute positions. This observation design is also useful for deployment because all components can be reconstructed from joint feedback, the known command state, forward kinematics or pose feedback, and the target command.
+
+The reward is based mainly on TCP-to-target distance, with small penalties for action magnitude and joint velocity:
+\begin{align}
+    r_t ={}&
+    w_d \left(
+        1 - \tanh \left(k d_t\right)
+    \right)
+    - w_a \left\|a_t\right\|_2^2
+    - w_v \left\|\dot{q}_t\right\|_2^2,
+    \label{eq:reach_reward}\\
+    d_t ={}&
+    \left\|x_{\mathrm{tcp},t} - x_{\mathrm{target},t}\right\|_2 .
+    \nonumber
+\end{align}
+The distance term in \Cref{eq:reach_reward} is the main dense reward signal, while the action and velocity penalties discourage unnecessarily aggressive behavior. Several reward variants were tested during development.
+A sparse success bonus was initially considered, but reducing the task to a dense distance objective with smoothness penalties made the behavior easier to interpret. Reducing the action scale was also tested as a way to limit motion speed. This helped limit per-step joint target changes, but it did not fully constrain Cartesian TCP speed because coordinated motion of several joints can still produce fast end-effector motion. This observation motivated the later discussion of explicit constraint handling as future work. The numerical values of the reward coefficients and the remaining hyperparameters are summarized in \Cref{tab:hyperparams}. In the final configuration, the success reward was disabled and reaching the success radius did not terminate the episode.
+
+
+The reach environment contains several sim-to-real preparation mechanisms: Noise sampled at each episode reset is applied to the initial joint positions and velocities so the policy does not overfit to a perfectly stationary reset. Observation noise and episode-level biases are added to joint positions, joint velocities, TCP position, and target position. Action noise and mild velocity disturbances are added during stepping. In addition, a custom MJX domain-randomization function scales actuator gains, actuator damping terms, passive joint damping, friction loss, and armature values around the nominal XML values. These randomizations are applied to physically meaningful components rather than independently corrupting all derived observation values. For example, target and TCP noise naturally affect the relative target vector, instead of sampling an inconsistent relative vector independently.
+
+Collision handling was included as a safety-related training signal. The generated model includes sensors for robot self-contact and robot-floor contact, and episodes terminate when these forbidden contacts are detected. This measure was added after early policies showed behavior that could exploit the simplified task objective without respecting collision constraints. Terminating unsafe contacts made the learned behavior more appropriate for later deployment tests.
+Results are presented in Chapter \ref{sec:sim_to_real_results}.
+
+\subsection{Pick-and-Place Task}
+\label{subsec:pick_and_place_task}
+
+After the reach setup was confirmed to work, the next goal was to train a camera-based pick-and-place policy. While time constraints prevented full physical deployment of the complete execution, our work established the required physical setup and trained a simulation policy for the initial phase: object search and approach using onboard visual feedback.
+
+To enable onboard visual perception on the physical arm, we designed and 3D-printed custom grippers and a wrist-camera mount, for visual setup see Figure~\ref{fig:Camera_mount_and_gripper}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{images/Camera_mount_and_gripper.jpeg}
+    \caption{Camera and gripper setup}
+    \label{fig:Camera_mount_and_gripper}
+\end{figure}
+For the sensor hardware, we evaluated the Microsoft Azure Kinect DK against the Intel RealSense D435i. The Intel RealSense D435i was ultimately selected for several practical and technical reasons. Structurally, its significantly smaller form factor and lower mass (~72\,g vs.\ ~440\,g) simplify mechanical integration and reduce end-effector payload. From a software perspective, the Intel RealSense SDK remains actively maintained, whereas the Azure Kinect DK has been discontinued by Microsoft. Technically, the D435i depth module supports update rates up to $90\,\mathrm{Hz}$, compared to the Azure Kinect supporting $30\,\mathrm{Hz}$. Note that both RGB modules operate at $30\,\mathrm{Hz}$ though.\\
+To keep policy training efficient and avoid the sim-to-real domain gap of processing high-dimensional RGB image stacks directly inside the RL loop, a modular two-stage vision approach was designed. A pretrained vision model is intended to run asynchronously on the camera stream to extract $2\mathrm{D}$ image-plane coordinates, which are combined with the corresponding depth information provided by the depth camera. The resulting low-dimensional observation is then passed to the policy, matching the simplified interface modeled in simulation. We evaluated the pretrained YOLO model \cite{yolo11_ultralytics} as a candidate for this perception stage.
+
+The initial experiments focused on verifying whether a pretrained detector could be used without additional task-specific training. Objects from the laboratory environment were presented to the camera from different viewpoints and distances, and the resulting detections were inspected qualitatively. The successful detection of the relevant object classes indicated that the pretrained model could provide the required object-level information so that later the RL policy would not need to be retrained for every different object. \\
+The simulated scene incorporates the wrist-mounted camera site and a randomly placed target object. MuJoCo's \texttt{camprojection} sensor projects target sites into camera pixel coordinates, while a \texttt{framepos} sensor relative to the camera frame evaluates signed depth and visibility to correctly handle points behind the lens. The policy is rewarded for bringing the object into the field of view and centering it in the image frame, combined with penalties on joint velocity and action rate to stabilize the camera posture once aligned. This setup demonstrates that the designed camera interface and low-dimensional vision abstraction provide a viable foundation for object search and reaching as the first stage of a pick-and-place policy.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{images/find_object_report.pdf}
+    \vspace{0.5em}
+    \includegraphics[width=\columnwidth]{images/find-object-screenshot.png}
+    \caption{Training results in simulation for the object-search task. In the upper plot, the left panel shows the percentage of evaluation episodes in which the object becomes visible, reaches the image center, and remains centered for $0.2\,\mathrm{s}$. The right panel compares the normalized distance from the image center at the start and end of each episode, where lower values indicate better alignment. The lower image shows the trained robot orienting its wrist-mounted camera toward the target object during approach.}
+    \label{fig:find_object_training_results}
+\end{figure}
