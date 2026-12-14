@@ -207,14 +207,12 @@ pre-commit install
 
 ## Help
 
-For issues regarding controlling the robot, refer to the
-[RobCo ROS2 documentation](https://docs.robco.de/robco_ros2.html).
+For issues regarding controlling the robot, refer to the [RobCo ROS2 documentation](https://docs.robco.de/robco_ros2.html).
+
 For further issues or questions, reach out to the authors directly.
 
 ## Authors
 
-[Loukas Kordos](loukas.kordos@tum.de)
-
-[Simon Pietsch](simon.pietsch@tum.de)
-
-[Veit Gemmer](veit.gemmer@tum.de)
+- [Loukas Kordos](mailto:loukas.kordos@tum.de)
+- [Simon Pietsch](mailto:simon.pietsch@tum.de)
+- [Veit Gemmer](mailto:veit.gemmer@tum.de)
